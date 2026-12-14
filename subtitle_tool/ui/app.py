@@ -2,7 +2,8 @@ import tkinter as tk
 from tkinter import ttk
 
 from . import theme
-from .workspace import DraftScreen, SubtitleScreen
+from .subtitle import SubtitleScreen
+from .workspace import DraftScreen
 
 SCREENS = (
     (DraftScreen, "영상 + 시나리오 → 검수용 XLSX"),
@@ -21,6 +22,15 @@ class App:
         self.name = ttk.Label(self.header, style="Title.App.TLabel")
         self.name.pack(side="left")
         self.show_start()
+        root.protocol("WM_DELETE_WINDOW", self.close)
+
+    def _can_leave(self) -> bool:
+        check = getattr(self.current, "can_leave", None)
+        return check is None or check()
+
+    def close(self) -> None:
+        if self._can_leave():
+            self.root.destroy()
 
     def _replace(self, frame: ttk.Frame, title: str) -> None:
         if self.current is not None:
@@ -30,6 +40,8 @@ class App:
         self.root.title(title)
 
     def show_start(self) -> None:
+        if not self._can_leave():
+            return
         frame = ttk.Frame(self.root, style="App.TFrame")
         card = ttk.Frame(frame, style="Card.TFrame", padding=24)
         card.place(relx=0.5, rely=0.42, anchor="center", width=460)

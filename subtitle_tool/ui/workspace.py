@@ -1,4 +1,4 @@
-"""두 작업이 함께 쓰는 검수·편집 화면. 지금은 모양만 있고 동작은 아직 연결하지 않았다."""
+"""두 작업이 함께 쓰는 검수·편집 화면. 동작은 작업별 모듈에서 연결한다."""
 import tkinter as tk
 from tkinter import ttk
 
@@ -43,6 +43,7 @@ class Workspace(ttk.Frame):
 
     def __init__(self, master):
         super().__init__(master, style="App.TFrame", padding=10)
+        self.buttons: dict[str, ttk.Button] = {}
         self.status = tk.StringVar(master=self, value="파일을 선택하세요.")
         self.columnconfigure(1, weight=1)
         self.rowconfigure(0, weight=1)
@@ -64,7 +65,9 @@ class Workspace(ttk.Frame):
 
     # --- 공통 조각 ---------------------------------------------------------
     def button(self, parent, label, style="TButton"):
-        return ttk.Button(parent, text=label, style=style, command=lambda: self.status.set(NOT_READY))
+        button = self.buttons[label] = ttk.Button(
+            parent, text=label, style=style, command=lambda: self.status.set(NOT_READY))
+        return button
 
     def group(self, parent, label):
         frame = ttk.LabelFrame(parent, text=label, padding=theme.card_pad)
@@ -86,7 +89,7 @@ class Workspace(ttk.Frame):
         bar = ttk.Frame(parent, style="App.TFrame")
         self.summary = ttk.Label(bar, text="항목 없음", style="App.TLabel")
         self.summary.pack(side="left")
-        show = ttk.Combobox(bar, width=10, values=("전체", "확인 필요"), state="readonly")
+        show = self.show = ttk.Combobox(bar, width=10, values=("전체", "확인 필요"), state="readonly")
         show.set("전체")
         show.pack(side="left", padx=10)
         labels = ("되돌리기", "XLSX 다시 불러오기", *self.save_actions)
@@ -100,13 +103,14 @@ class Workspace(ttk.Frame):
         ttk.Label(bar, text="찾기").pack(side="left", padx=(2, 6))
         self.find_entry = ttk.Entry(bar, width=24)
         self.find_entry.pack(side="left")
-        scope = ttk.Combobox(bar, width=8, values=("전체 열", "캐릭터", "대사"), state="readonly")
+        scope = self.scope = ttk.Combobox(bar, width=8, values=("전체 열", "캐릭터", "대사"), state="readonly")
         scope.set("전체 열")
         scope.pack(side="left", padx=6)
         for label in ("▲", "▼"):
             self.button(bar, label).pack(side="left", padx=(0, 4))
         ttk.Label(bar, text="바꾸기").pack(side="left", padx=(10, 6))
-        ttk.Entry(bar, width=24).pack(side="left")
+        self.replace_entry = ttk.Entry(bar, width=24)
+        self.replace_entry.pack(side="left")
         for label in ("바꾸기", "모두 바꾸기"):
             self.button(bar, label).pack(side="left", padx=(6, 0))
         return bar
@@ -144,7 +148,7 @@ class Workspace(ttk.Frame):
             self.button(actions, label).pack(side="right", padx=(6, 0))
         ttk.Label(card, style="Meta.TLabel",
                   text="Ctrl+Enter 저장하고 다음 · Ctrl+↑↓ 이동 · Ctrl+Z 되돌리기 · Ctrl+F 찾기 · "
-                       "Ctrl+H 바꾸기 · Shift+Enter 줄바꿈").grid(row=2, column=0, columnspan=2, sticky="w")
+                       "Ctrl+H 바꾸기").grid(row=2, column=0, columnspan=2, sticky="w")
         self.build_extra(card)
         return card
 
@@ -160,27 +164,29 @@ class Workspace(ttk.Frame):
     def build_extra(self, card): pass
 
 
-class SubtitleScreen(Workspace):
+class SubtitleLayout(Workspace):
     title = "자막 만들기"
     columns = (("번호", 50, False), ("원본 행", 70, False), ("시작", 110, False), ("종료", 110, False),
-               ("캐릭터", 130, False), ("대사", 360, True), ("확인", 100, False))
+               ("캐릭터", 130, False), ("자막", 360, True), ("확인", 150, False))
     save_actions = ("XLSX로 저장", "SRT 저장")
 
     def build_side(self, parent):
         files = self.group(parent, "파일")
         self.button(files, "대본 선택").grid(row=0, column=0, sticky="w", pady=2)
         self.button(files, "영상 선택").grid(row=1, column=0, sticky="w", pady=2)
+        self.video_info = ttk.Label(files, text="", style="Meta.TLabel", wraplength=230)
+        self.video_info.grid(row=2, column=0, sticky="w")
         columns = self.group(parent, "열 지정")
         letters = tuple("ABCDEFGH")
-        self.field(columns, 0, 0, "시트", values=(), width=6)
-        self.field(columns, 0, 2, "시작 행", "4", width=4)
-        self.field(columns, 1, 0, "타임코드", "B", width=4, values=letters)
-        self.field(columns, 1, 2, "캐릭터", "C", width=4, values=letters)
-        self.field(columns, 2, 0, "대사", "D", width=4, values=letters)
+        self.sheet = self.field(columns, 0, 0, "시트", values=(), width=6)
+        self.first_row = self.field(columns, 0, 2, "시작 행", "4", width=4)
+        self.time_column = self.field(columns, 1, 0, "타임코드", "B", width=4, values=letters)
+        self.character_column = self.field(columns, 1, 2, "캐릭터", "C", width=4, values=letters)
+        self.text_column = self.field(columns, 2, 0, "대사", "D", width=4, values=letters)
         time = self.group(parent, "시간")
-        self.field(time, 0, 0, "출력 언어", "한글", values=("한글", "영문"))
-        self.field(time, 1, 0, "대본 FPS", "24", values=("23.976", "24", "25", "29.97", "29.97DF", "30"))
-        self.field(time, 2, 0, "오프셋(초)", "0.000")
+        self.language = self.field(time, 0, 0, "출력 언어", "한글", values=("한글", "영문"))
+        self.fps = self.field(time, 1, 0, "대본 FPS", "24", values=("23.976", "24", "25", "29.97", "29.97DF", "30"))
+        self.offset = self.field(time, 2, 0, "오프셋(초)", "0.000")
         limits = self.group(parent, "자막 한도")
         ttk.Label(limits, text="한 줄").grid(row=0, column=1, sticky="w")
         ttk.Label(limits, text="초당").grid(row=0, column=2, sticky="w")
