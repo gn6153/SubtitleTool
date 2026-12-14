@@ -1,4 +1,4 @@
-"""Windows 설치 파일과 ZIP을 만든다: python tools/build_windows.py (Inno Setup 6 필요)"""
+"""Windows 배포본(풀어서 쓰는 ZIP)을 만든다: python tools/build_windows.py"""
 import os
 import shutil
 import subprocess
@@ -13,18 +13,6 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 from fetch_ffmpeg import fetch  # noqa: E402
 from subtitle_tool import __version__  # noqa: E402
-
-
-def find_iscc() -> str:
-    folders = (os.environ.get("LOCALAPPDATA", "") + r"\Programs", os.environ.get("ProgramFiles(x86)", ""),
-               os.environ.get("ProgramFiles", ""))
-    for folder in folders:
-        compiler = Path(folder) / "Inno Setup 6" / "ISCC.exe"
-        if compiler.is_file():
-            return str(compiler)
-    if found := shutil.which("iscc"):
-        return found
-    raise SystemExit("Inno Setup 6이 필요합니다: winget install JRSoftware.InnoSetup")
 
 
 def build_environment(work: Path) -> dict:
@@ -55,7 +43,6 @@ def check(executable: Path) -> None:
 
 
 def main() -> None:
-    compiler = find_iscc()  # 없으면 빌드를 시작하기 전에 알린다
     ffmpeg = fetch()
     work, release = ROOT / "build", ROOT / "dist"
     work.mkdir(exist_ok=True)
@@ -67,10 +54,8 @@ def main() -> None:
     ], cwd=ROOT, env=build_environment(work), check=True)
     shutil.copytree(ffmpeg, release / NAME / "ffmpeg", ignore=shutil.ignore_patterns("version.txt"))
     check(release / NAME / f"{NAME}.exe")
-    print(shutil.make_archive(str(release / NAME), "zip", release, NAME))
-    subprocess.run([compiler, "/Qp", f"/DAppVersion={__version__}", str(ROOT / "tools" / "installer.iss")],
-                   check=True)
-    print(release / f"{NAME}-{__version__}-setup.exe")
+    shutil.copyfile(ROOT / "설치안내.txt", release / NAME / "설치안내.txt")
+    print(shutil.make_archive(str(release / f"{NAME}-{__version__}"), "zip", release, NAME))
 
 
 if __name__ == "__main__":
