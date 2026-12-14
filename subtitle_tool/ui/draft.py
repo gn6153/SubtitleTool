@@ -1,6 +1,8 @@
 """1차 대본 만들기 화면의 동작."""
 import multiprocessing
 import queue
+import re
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -11,17 +13,26 @@ from ..core.speaker import normalize_character
 from ..draft import pipeline
 from ..draft.cuts import Frames
 from ..draft.document import DraftDocument, load_xlsx
-from ..draft.scenario import Line
 from . import theme
 from .editor import XLSX, EditorActions
+from .workspace import STAGES
 from .workspace import DraftScreen as DraftLayout
 
-STILL = (288, 162)
+# 단계가 차지하는 전체 진행률 구간. 11분 영상에서 잰 시간 비율을 따른다.
+RANGES = ((0, 3), (3, 88), (88, 90), (90, 100))
 
 
-def spoken(source) -> str:
-    """본문에 넣을 때는 지시문을 뺀다."""
-    return Line(source.paragraph, source.speaker, source.text).spoken
+def stage_of(message: str) -> tuple[int, float]:
+    """진행 문구 → (단계 번호, 그 단계의 진행률 0~1)."""
+    found = re.search(r"(\d+)%", message)
+    share = int(found[1]) / 100 if found else 0.0
+    if message.startswith("컷 번호"):
+        return 3, share
+    if message.startswith("시나리오"):
+        return 2, share
+    if message.startswith("음성 인식"):
+        return 1, share
+    return 0, share
 
 
 class DraftScreen(EditorActions, DraftLayout):
@@ -36,13 +47,13 @@ class DraftScreen(EditorActions, DraftLayout):
         self.frames = None
         self.photo = None
         self.pending: list[str] = []  # after 예약
-        self.candidates = []          # '본문에 넣기'에 쓸 시나리오 문장
         self._connect_editor({
             "영상 선택": self.choose_video, "시나리오 선택": self.choose_scenario, "분석 시작": self.start,
             "취소": self.cancel, "XLSX 저장": self.save_xlsx, "XLSX 다시 불러오기": self.reload,
             "선택 행에 캐릭터 지정": self.ask_character, "↓ 본문에 넣기": self.insert_source,
         })
-        self.show.bind("<<ComboboxSelected>>", lambda e: self.refresh())
+        self.show.trace_add("write", lambda *_: self.refresh())
+        self.started = 0.0
         self.say("영상과 시나리오를 선택하고 분석을 시작하세요.")
 
     def destroy(self):
@@ -77,7 +88,7 @@ class DraftScreen(EditorActions, DraftLayout):
         if self.frames:
             self.frames.close()
         self.video, self.video_path, self.frames = video, path, frames
-        self.video_info.configure(text=f"{path.name}\n{video.describe()}")
+        self.video_info.configure(text=f"{path.name}  ·  {video.describe()}")
         self._show_still()
 
     def choose_scenario(self):
@@ -100,8 +111,9 @@ class DraftScreen(EditorActions, DraftLayout):
         self.process = context.Process(
             target=pipeline.worker, args=(str(self.video_path), str(self.scenario_path), self.queue), daemon=True)
         self.process.start()
-        self.progress.start(15)
-        self._report("분석 시작")
+        self.started = time.monotonic()
+        self.show_progress(True)
+        self._report("음성 읽는 중")
         self._later(200, self._poll)
 
     def _later(self, delay, action):
@@ -113,12 +125,35 @@ class DraftScreen(EditorActions, DraftLayout):
         self.pending.append(job)
 
     def _report(self, message: str):
-        self.progress_info.configure(text=message)
         self.say(message)
+        if not self.process:
+            return
+        stage, share = stage_of(message)
+        low, high = RANGES[stage]
+        percent = low + (high - low) * share
+        self.progress.configure(value=percent)
+        self.percent.configure(text=f"{percent:.0f}%")
+        for index, (mark, label, state) in enumerate(self.stage_labels):
+            done, now = index < stage, index == stage
+            mark.configure(text="✓" if done else "●" if now else "○")
+            label.configure(style="TLabel" if now else "Meta.TLabel")
+            state.configure(text="끝" if done else f"{share:.0%}" if now and share else "진행" if now else "대기")
+        self._tick()
+
+    def _tick(self):
+        """지난 시간과, 어느 정도 진행된 뒤에는 남은 시간을 보여 준다."""
+        elapsed = int(time.monotonic() - self.started)
+        percent = float(self.progress.cget("value"))
+        parts = [f"{elapsed // 60}분 {elapsed % 60:02}초 지남"]
+        if percent >= 10:
+            left = elapsed * (100 - percent) / percent
+            parts.insert(0, f"약 {round(left / 60)}분 남음" if left >= 60 else "1분 안에 끝남")
+        self.progress_info.configure(text="  ·  ".join(parts))
 
     def _poll(self):
         if not self.process:
             return
+        self._tick()
         alive = self.process.is_alive()  # 큐를 비우기 전에 확인해야 마지막 결과를 놓치지 않는다
         try:
             while True:
@@ -148,8 +183,7 @@ class DraftScreen(EditorActions, DraftLayout):
             if self.process.is_alive():
                 self.process.terminate()
             self.process = None
-            self.progress.stop()
-            self.progress.configure(value=0)
+            self.show_progress(False)
 
     def cancel(self):
         if self.process:
@@ -159,9 +193,11 @@ class DraftScreen(EditorActions, DraftLayout):
 
     def show_draft(self, draft):
         self.document, self.current = DraftDocument(draft), None
+        self.primary("XLSX 저장")
         self.table.selection_set(())
         self.refresh()
-        message = f"초안 {len(draft.rows)}행 · 시나리오에만 있는 대사 {len(draft.unused)}개(XLSX 검수 시트)"
+        missing = sum("못 찾음" in r.reason for r in draft.rows)
+        message = f"초안 {len(draft.rows)}행 · 영상에서 못 찾은 대사 {missing}개"
         if draft.notice:
             message += f" · {draft.notice}"
         self._report(message)
@@ -179,10 +215,11 @@ class DraftScreen(EditorActions, DraftLayout):
         for position, row in enumerate(rows, 1):
             if only_problems and not row.reason:
                 continue
-            item = self.table.insert("", "end", tags=("warn" if row.reason else "",), values=(
-                position, row.cut, row.time, row.character, row.text, row.reason))
+            item = self.table.insert("", "end", values=(
+                position, row.cut, row.time, row.character, row.text, f"● {row.reason}" if row.reason else ""))
             self.items[item] = (row.number,)
-        self.summary.configure(text=f"{len(rows)}행 · 확인 필요 {sum(bool(r.reason) for r in rows)}")
+        self.filters["전체"].configure(text=f"전체 {len(rows)}")
+        self.filters["확인 필요"].configure(text=f"확인 필요 {sum(bool(r.reason) for r in rows)}")
         self.character.configure(values=self._names())
         found = {number: item for item, (number,) in self.items.items()}
         if select not in found:
@@ -219,25 +256,21 @@ class DraftScreen(EditorActions, DraftLayout):
                 self.text.get("1.0", "end-1c").strip())
 
     def _show_source(self, row):
-        self.candidates, label = [], "—"
-        if row and row.sources:
-            self.candidates = list(row.sources)
-            label = "   ".join(f"[{s.speaker}] {s.text}" for s in row.sources)
+        """본문은 시나리오 대사다. 영상에서 들린 말을 참고로 보여 주고 바꿔 넣을 수 있게 한다."""
+        label = "—"
+        if row and row.heard:
+            label = row.heard
         elif row:
-            nearby = self.document.nearby_unused(row.number)
-            if nearby:
-                self.candidates = nearby[:1]
-                label = f"연결 없음 · 근처 문장: [{nearby[0].speaker}] {nearby[0].text}"
-            else:
-                label = "연결된 문장 없음"
+            label = "영상에서 찾지 못한 대사" if row.sources else "인식한 말 없음"
         self.source_text.configure(text=label)
 
     def insert_source(self):
-        if self.current is None or not self.candidates:
-            self.say("넣을 시나리오 문장이 없습니다.")
+        row = self.document.row(self.current) if self.current is not None else None
+        if not row or not row.heard:
+            self.say("넣을 음성 인식 결과가 없습니다.")
             return
         self.text.delete("1.0", "end")
-        self.text.insert("1.0", " ".join(spoken(s) for s in self.candidates))
+        self.text.insert("1.0", row.heard)
         if self.commit():
             self.refresh()
 
@@ -313,7 +346,8 @@ class DraftScreen(EditorActions, DraftLayout):
             row = self.document.row(number)
             try:
                 frame = self.frames.at(row.start_seconds + 0.04)
-                scale = min(STILL[0] / frame.width, STILL[1] / frame.height)
+                box = self.still_size
+                scale = min(box[0] / frame.width, box[1] / frame.height)
                 width, height = int(frame.width * scale), int(frame.height * scale)
                 pixels = frame.reformat(width=width, height=height, format="rgb24").to_ndarray()
                 self.photo = tk.PhotoImage(master=self, data=b"P6 %d %d 255\n" % (width, height) + pixels.tobytes(),
@@ -322,7 +356,7 @@ class DraftScreen(EditorActions, DraftLayout):
                 self.photo = None
             self.still.delete("all")
             if self.photo:
-                self.still.create_image(STILL[0] // 2, STILL[1] // 2, image=self.photo)
+                self.still.create_image(self.still_size[0] // 2, self.still_size[1] // 2, image=self.photo)
 
         self._later(150, draw)
 

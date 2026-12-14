@@ -1,11 +1,10 @@
 """1차 대본의 시나리오 추출, 대조, 저장. 예시는 모두 가상이다."""
 import openpyxl
 
-from subtitle_tool.core.script import read_rows
 from subtitle_tool.draft import cuts
 from subtitle_tool.draft.align import align
 from subtitle_tool.draft.document import DraftDocument, load_xlsx
-from subtitle_tool.draft.pipeline import assemble
+from subtitle_tool.draft.pipeline import assemble, character_of
 from subtitle_tool.draft.scenario import parse_paragraphs
 from subtitle_tool.draft.speech import Utterance, utterances
 
@@ -68,12 +67,44 @@ def make_document():
     return DraftDocument(assemble(parse_paragraphs(PARAGRAPHS), spoken, [(7.0, 8.0)], "24"))
 
 
-def test_rows_leave_character_blank_and_never_invent_times():
+def test_scenario_is_the_body_and_speech_gives_times():
     document = make_document()
-    assert [r.character for r in document.rows] == ["", "", ""]
-    assert [r.reason for r in document.rows] == ["", "영상에만 있음, 불확실한 발성", "소리만 있음"]
-    assert document.rows[0].time == "00:00:01:00" and document.rows[2].text == ""
-    assert [s.speaker for s in document.unused] == ["기기", "코치", "친구"]
+    rows = document.rows
+    # 시나리오 대사는 배역을 채우고, 시나리오에 없는 말과 소리는 비운다
+    assert all(r.character == r.sources[0].speaker for r in rows if r.sources)
+    assert not any(r.character for r in rows if not r.sources)
+    assert rows[0].text.startswith("첫날이라 너무 긴장해서") and rows[0].time == "00:00:01:00"
+    assert rows[0].heard.endswith("산책이나 할까")
+    missing = [r for r in rows if r.reason == "영상에서 못 찾음"]
+    assert [r.sources[0].speaker for r in missing] == ["기기", "코치", "친구"]
+    assert all(r.time == "" for r in missing)  # 시각을 지어내지 않는다
+    assert [r.reason for r in rows if r.time and not r.sources] == ["시나리오에 없음", "소리만 있음"]
+
+
+def test_name_and_line_in_separate_centered_paragraphs():
+    paragraphs = ["S# 1. 숲", "주인공", "멈춰-!!", "멀리서 폭발이 일어난다.", "친구(V.O)", "(놀란) 뭐지?",
+                  "주인공", "친구!!"]
+    scenario = parse_paragraphs(paragraphs, centered={2, 3, 5, 6, 7, 8})
+    assert [(l.speaker, l.spoken) for l in scenario.lines] == [
+        ("주인공", "멈춰-!!"), ("친구", "뭐지?"), ("주인공", "친구!!")]
+
+
+def test_character_name_without_directions():
+    assert [character_of(s) for s in ("주인공(V.O)", "기기VO", "친구 (V.O)", "행인1,2", "VO", "OFF")] == [
+        "주인공", "기기", "친구", "행인1/2", "", ""]
+
+
+def test_new_name_right_after_a_line():
+    paragraphs = ["S# 1. 숲", "주인공", "가자.", "친구", "그래.", "멈춘다.", "친구", "잠깐."]
+    scenario = parse_paragraphs(paragraphs, centered={2, 3, 4, 5, 7, 8})
+    assert [(l.speaker, l.text) for l in scenario.lines] == [("주인공", "가자."), ("친구", "그래."), ("친구", "잠깐.")]
+
+
+def test_name_tab_line_without_leading_tab():
+    paragraphs = ["S# 1. 숲", "주인공 \t\t(하품) 하암", "(둘러보며) 우리가 일등이다", "친구 \t뭐지?",
+                  "주인공이 고개를 든다.\t그리고 걷는다."]
+    scenario = parse_paragraphs(paragraphs, indented={3})
+    assert [(l.speaker, l.spoken) for l in scenario.lines] == [("주인공", "하암 우리가 일등이다"), ("친구", "뭐지?")]
 
 
 def test_save_and_reload(tmp_path):
@@ -86,9 +117,8 @@ def test_save_and_reload(tmp_path):
     sheet = openpyxl.load_workbook(path).active
     assert [c.value for c in sheet[3]] == ["컷넘버", None, "인물", "대사"]
     assert sheet["A4"].value == "S# 1. 캠프 (실외/낮)" and sheet["A5"].value == "0010 / 0020"
-    assert [(r.character, r.text[:3]) for r in read_rows(path)] == [("Hero", "첫날이"), ("", "삐")]
 
     again = load_xlsx(path)
-    assert len(again.rows) == 3 and len(again.unused) == 3 and not again.dirty
+    assert [(r.time, r.text) for r in again.rows] == [(r.time, r.text) for r in document.rows]
     assert again.rows[0].cut == "0010 / 0020" and again.rows[0].sources[0].paragraph == 7
-    assert again.rows[2].reason == "소리만 있음"
+    assert again.rows[0].heard == document.rows[0].heard and not again.dirty

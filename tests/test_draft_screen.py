@@ -20,22 +20,26 @@ def test_edit_assign_and_reload(tmp_path):
         screen = app.current
         screen.show_draft(assemble(parse_paragraphs(PARAGRAPHS), spoken, [], "24"))
         root.update()
-        assert len(screen.table.get_children()) == 3 and screen.current == 1
+        count = len(screen.document.rows)
+        assert len(screen.table.get_children()) == count and screen.current == 1
 
+        screen.text.delete("1.0", "end")
+        screen.insert_source()
+        assert screen.document.row(1).text.endswith("산책이나 할까")
         screen.move(1)
         root.update()
         assert screen.current == 2
-        assert "근처 문장" in screen.source_text.cget("text")
-        screen.insert_source()
-        assert screen.document.row(2).text == "10포인트 획득"
 
+        before = [r.character for r in screen.document.rows]
         screen.table.selection_set(screen.table.get_children()[:2])
         root.update()
         screen.assign_character(screen.selected_numbers(), "Hero")
-        assert [r.character for r in screen.document.rows] == ["Hero", "Hero", ""]
+        assert [r.character for r in screen.document.rows] == ["Hero", "Hero", *before[2:]]
         screen.undo()
-        assert [r.character for r in screen.document.rows] == ["", "", ""]
+        assert [r.character for r in screen.document.rows] == before
 
+        screen.table.selection_set(screen.table.get_children()[0])
+        root.update()
         screen.time_entry.delete(0, "end")
         screen.time_entry.insert(0, "00:00:06:00")
         screen.commit()
@@ -46,13 +50,13 @@ def test_edit_assign_and_reload(tmp_path):
         root.update()
         screen.delete_row()
         screen.merge_row()
-        assert len(screen.document.rows) == 2
+        assert len(screen.document.rows) == count - 1
 
         target = tmp_path / "draft.xlsx"
         screen.write_xlsx(target)
         assert not screen.document.dirty
         screen.reload()
         root.update()
-        assert len(screen.document.rows) == 2 and screen.document.path == target
+        assert len(screen.document.rows) == count - 1 and screen.document.path == target
     finally:
         root.destroy()

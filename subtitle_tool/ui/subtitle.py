@@ -187,7 +187,7 @@ class SubtitleScreen(EditorActions, SubtitleLayout):
                     srt_time(cue.start) if cue.start is not None else "—",
                     srt_time(cue.end) if cue.end is not None else "—",
                     normalize_character(row.character), shown.replace("\n", " ⏎ "),
-                    ", ".join(i.message for i in cue.issues)))
+                    "● " + ", ".join(i.message for i in cue.issues) if cue.issues else ""))
                 self.items[item] = (number, cue)
         errors = sum(any(i.level == ERROR for i in c.issues) for c in self.cues)
         warnings = sum(bool(c.issues) for c in self.cues) - errors

@@ -98,10 +98,12 @@ class Workspace(ttk.Frame):
             self.button(bar, label, style).pack(side="right", padx=(6, 0))
         return bar
 
+    find_width = 24
+
     def _find_bar(self, parent):
         bar = ttk.Frame(parent, style="Card.TFrame", padding=6)
         ttk.Label(bar, text="찾기").pack(side="left", padx=(2, 6))
-        self.find_entry = ttk.Entry(bar, width=24)
+        self.find_entry = ttk.Entry(bar, width=self.find_width)
         self.find_entry.pack(side="left")
         scope = self.scope = ttk.Combobox(bar, width=8, values=("전체 열", "캐릭터", "대사"), state="readonly")
         scope.set("전체 열")
@@ -109,7 +111,7 @@ class Workspace(ttk.Frame):
         for label in ("▲", "▼"):
             self.button(bar, label).pack(side="left", padx=(0, 4))
         ttk.Label(bar, text="바꾸기").pack(side="left", padx=(10, 6))
-        self.replace_entry = ttk.Entry(bar, width=24)
+        self.replace_entry = ttk.Entry(bar, width=self.find_width)
         self.replace_entry.pack(side="left")
         for label in ("바꾸기", "모두 바꾸기"):
             self.button(bar, label).pack(side="left", padx=(6, 0))
@@ -124,7 +126,6 @@ class Workspace(ttk.Frame):
         for name, width, stretch in self.columns:
             self.table.heading(name, text=name, anchor="w")
             self.table.column(name, width=width, stretch=stretch, anchor="w")
-        self.table.tag_configure("warn", background=theme.warn_bg)
         self.table.tag_configure("err", background=theme.err_bg)
         scroll = ttk.Scrollbar(frame, orient="vertical", command=self.table.yview)
         self.table.configure(yscrollcommand=scroll.set)
@@ -217,51 +218,155 @@ class SubtitleLayout(Workspace):
         self.preview.grid(row=2, column=0, sticky="w")
 
 
+STAGES = ("음성 읽기", "음성 인식", "시나리오 대조", "컷 번호 읽기")
+
+
 class DraftScreen(Workspace):
+    """검수 배치: 파일은 위 한 줄, 표는 왼쪽, 정지 화면과 편집은 오른쪽."""
+
     title = "1차 대본 만들기"
-    columns = (("번호", 50, False), ("컷", 120, False), ("타임코드", 110, False),
-               ("캐릭터", 130, False), ("대사", 360, True), ("사유", 200, False))
-    save_actions = ("선택 행에 캐릭터 지정", "XLSX 저장")
+    columns = (("번호", 46, False), ("컷", 110, False), ("타임코드", 100, False),
+               ("캐릭터", 90, False), ("대사", 320, True), ("확인", 150, False))
+    still_size = (432, 243)
+    find_width = 16
 
-    def build_side(self, parent):
-        files = self.group(parent, "파일")
-        self.button(files, "영상 선택").grid(row=0, column=0, sticky="w", pady=2)
-        self.video_info = ttk.Label(files, text="", style="Meta.TLabel", wraplength=230)
-        self.video_info.grid(row=1, column=0, sticky="w")
-        self.button(files, "시나리오 선택").grid(row=2, column=0, sticky="w", pady=2)
-        self.scenario_info = ttk.Label(files, text="", style="Meta.TLabel", wraplength=230)
-        self.scenario_info.grid(row=3, column=0, sticky="w")
-        row = ttk.Frame(parent, style="Card.TFrame")
-        row.pack(fill="x")
-        self.button(row, "분석 시작", "Primary.TButton").pack(side="left")
-        self.button(row, "취소").pack(side="left", padx=6)
-        self.progress = ttk.Progressbar(parent, mode="indeterminate", length=230)
-        self.progress.pack(fill="x", pady=(10, 4))
-        self.progress_info = ttk.Label(parent, text="", style="Meta.TLabel", wraplength=230)
-        self.progress_info.pack(anchor="w")
+    def __init__(self, master):
+        ttk.Frame.__init__(self, master, style="App.TFrame", padding=10)
+        self.buttons = {}
+        self.status = tk.StringVar(master=self, value="파일을 선택하세요.")
+        if self.winfo_screenheight() < 960:  # 낮은 화면에서는 편집 칸이 잘리지 않게 줄인다
+            self.still_size = (336, 189)
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(1, weight=1)
+        self._file_bar().grid(row=0, column=0, sticky="ew", pady=(0, 10))
 
-    def build_fields(self, parent):
-        top = ttk.Frame(parent, style="Card.TFrame")
-        top.grid(row=0, column=0, sticky="w")
-        self.cut = self.field(top, 0, 0, "컷", width=14)
-        self.time_entry = self.field(top, 0, 2, "타임코드", width=12)
-        self.character = self.field(top, 0, 4, "캐릭터", width=18, values=())
-        source = ttk.Frame(parent, style="Card.TFrame")
-        source.grid(row=1, column=0, sticky="ew", pady=(6, 0))
-        source.columnconfigure(1, weight=1)
-        ttk.Label(source, text="시나리오", width=8).grid(row=0, column=0, sticky="w")
-        self.source_text = ttk.Label(source, text="—", font="font_edit", wraplength=520)
-        self.source_text.grid(row=0, column=1, sticky="w", padx=12)
-        self.button(source, "↓ 본문에 넣기").grid(row=0, column=2, sticky="e")
-        body = ttk.Frame(parent, style="Card.TFrame")
-        body.grid(row=2, column=0, sticky="ew", pady=(6, 0))
-        body.columnconfigure(1, weight=1)
-        ttk.Label(body, text="본문", width=8).grid(row=0, column=0, sticky="w")
-        self.text = self.editor_text(body)
-        self.text.grid(row=0, column=1, sticky="ew")
+        self.body = ttk.Frame(self, style="App.TFrame")
+        self.body.grid(row=1, column=0, sticky="nsew")
+        self.body.columnconfigure(0, weight=1)
+        self.body.rowconfigure(0, weight=1)
+        self._list_side(self.body).grid(row=0, column=0, sticky="nsew", padx=(0, 12))
+        self._inspector(self.body).grid(row=0, column=1, sticky="nsew")
+        self.progress_view = self._progress_view()
 
-    def build_extra(self, card):
-        frame = self.still = tk.Canvas(card, width=288, height=162, background=theme.surface_inset,
-                          highlightthickness=1, highlightbackground=theme.line)
-        frame.create_text(144, 81, text="선택 행의 정지 화면", fill=theme.text_mute, font="font_body")
-        frame.grid(row=0, column=1, sticky="n", padx=(12, 0))
+        ttk.Label(self, textvariable=self.status, style="Meta.App.TLabel").grid(
+            row=2, column=0, sticky="w", pady=(6, 0))
+
+    def _file_bar(self):
+        bar = ttk.Frame(self, style="App.TFrame")
+        for label, attribute in (("영상 선택", "video_info"), ("시나리오 선택", "scenario_info")):
+            chip = ttk.Frame(bar, style="Card.TFrame", padding=(4, 4, 10, 4))
+            chip.pack(side="left", padx=(0, 8))
+            self.button(chip, label).pack(side="left", padx=(0, 10))
+            info = ttk.Label(chip, text="선택 안 함", style="Meta.TLabel")
+            info.pack(side="left")
+            setattr(self, attribute, info)
+        self.button(bar, "XLSX 저장").pack(side="right")
+        self.button(bar, "XLSX 다시 불러오기").pack(side="right", padx=6)
+        self.button(bar, "분석 시작", "Primary.TButton").pack(side="right")
+        return bar
+
+    def _list_side(self, parent):
+        side = ttk.Frame(parent, style="App.TFrame")
+        side.columnconfigure(0, weight=1)
+        side.rowconfigure(2, weight=1)
+        chips = ttk.Frame(side, style="App.TFrame")
+        chips.grid(row=0, column=0, sticky="ew")
+        self.show = tk.StringVar(master=self, value="전체")
+        self.filters = {}
+        for value in ("전체", "확인 필요"):
+            chip = self.filters[value] = ttk.Radiobutton(
+                chips, text=value, value=value, variable=self.show, style="Chip.TRadiobutton")
+            chip.pack(side="left", padx=(0, 4))
+        self.summary = ttk.Label(chips, text="", style="Meta.App.TLabel")
+        self.summary.pack(side="right")
+        self._find_bar(side).grid(row=1, column=0, sticky="ew", pady=6)
+        self._table(side).grid(row=2, column=0, sticky="nsew")
+        below = ttk.Frame(side, style="App.TFrame")
+        below.grid(row=3, column=0, sticky="ew", pady=(8, 0))
+        for label in ("되돌리기", "선택 행에 캐릭터 지정"):
+            self.button(below, label).pack(side="left", padx=(0, 6))
+        ttk.Label(below, style="Meta.App.TLabel",
+                  text="Ctrl+Enter 저장하고 다음 · Ctrl+↑↓ 이동 · Ctrl+F 찾기").pack(side="right")
+        return side
+
+    def _inspector(self, parent):
+        width, height = self.still_size
+        panel = ttk.Frame(parent, style="Card.TFrame", padding=12)
+        self.still = tk.Canvas(panel, width=width, height=height, background=theme.surface_inset,
+                               highlightthickness=1, highlightbackground=theme.line)
+        self.still.create_text(width // 2, height // 2, text="선택 행의 정지 화면",
+                               fill=theme.text_mute, font="font_body")
+        self.still.pack()
+
+        def buttons(labels, **pack):
+            row = ttk.Frame(panel, style="Card.TFrame")
+            row.pack(fill="x", **pack)
+            for column, label in enumerate(labels):
+                row.columnconfigure(column, weight=1)
+                self.button(row, label).grid(row=0, column=column, sticky="ew", padx=(0 if not column else 6, 0))
+
+        buttons(("▲ 이전", "▶ 구간 듣기", "▼ 다음"), pady=(10, 0))
+        buttons(("여기서 행 나누기", "아래와 합치기", "행 추가", "행 삭제"), side="bottom")
+
+        fields = ttk.Frame(panel, style="Card.TFrame")
+        fields.pack(fill="x", pady=(10, 0))
+        widgets = []
+        for column, (label, size, values) in enumerate(
+                (("컷", 12, None), ("타임코드", 12, None), ("캐릭터", 14, ()))):
+            fields.columnconfigure(column, weight=1)
+            ttk.Label(fields, text=label, style="Meta.TLabel").grid(row=0, column=column, sticky="w")
+            widget = ttk.Entry(fields, width=size) if values is None else ttk.Combobox(fields, width=size)
+            widget.grid(row=1, column=column, sticky="ew", padx=(0 if not column else 8, 0))
+            widgets.append(widget)
+        self.cut, self.time_entry, self.character = widgets
+
+        heard = ttk.Frame(panel, style="Card.TFrame")
+        heard.pack(fill="x", pady=(10, 0))
+        ttk.Label(heard, text="들린 말", style="Meta.TLabel").pack(side="left")
+        self.button(heard, "↓ 본문에 넣기").pack(side="right")
+        self.source_text = ttk.Label(panel, text="—", wraplength=width, justify="left")
+        self.source_text.pack(fill="x", pady=(4, 0))
+        ttk.Label(panel, text="본문", style="Meta.TLabel").pack(anchor="w", pady=(10, 4))
+        self.text = self.editor_text(panel)
+        self.text.configure(height=3, wrap="word")
+        self.text.pack(fill="x")
+        return panel
+
+    def _progress_view(self):
+        view = ttk.Frame(self, style="App.TFrame")
+        card = ttk.Frame(view, style="Card.TFrame", padding=(40, 28))
+        card.place(relx=0.5, rely=0.46, anchor="center", width=620)
+        ttk.Label(card, text="대본을 만들고 있습니다", style="Sub.TLabel").pack()
+        self.percent = ttk.Label(card, text="0%", style="Percent.TLabel")
+        self.percent.pack()
+        self.progress = ttk.Progressbar(card, mode="determinate", length=520, maximum=100)
+        self.progress.pack(fill="x", pady=(0, 8))
+        self.progress_info = ttk.Label(card, text="", style="Meta.TLabel")
+        self.progress_info.pack(pady=(0, 14))
+        stages = ttk.Frame(card, style="Card.TFrame")
+        stages.pack()
+        self.stage_labels = []
+        for row, name in enumerate(STAGES):
+            mark = ttk.Label(stages, text="○", width=3, style="Meta.TLabel")
+            label = ttk.Label(stages, text=name, width=26, style="Meta.TLabel")
+            state = ttk.Label(stages, text="대기", width=6, anchor="e", style="Meta.TLabel")
+            for column, widget in enumerate((mark, label, state)):
+                widget.grid(row=row, column=column, sticky="w", pady=2)
+            self.stage_labels.append((mark, label, state))
+        self.button(card, "취소").pack(pady=(16, 0))
+        return view
+
+    def primary(self, label: str):
+        """빨간 버튼은 지금 할 일 하나에만 둔다."""
+        for name in ("분석 시작", "XLSX 저장"):
+            self.buttons[name].configure(style="Primary.TButton" if name == label else "TButton")
+
+    def show_progress(self, running: bool):
+        for name in ("영상 선택", "시나리오 선택", "분석 시작", "XLSX 다시 불러오기", "XLSX 저장"):
+            self.buttons[name].state(["disabled" if running else "!disabled"])
+        if running:
+            self.body.grid_remove()
+            self.progress_view.grid(row=1, column=0, sticky="nsew")
+        else:
+            self.progress_view.grid_remove()
+            self.body.grid()

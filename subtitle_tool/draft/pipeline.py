@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from ..core.document import format_like
 from ..core.timecode import FRAME_RATES
 from . import speech
-from .align import CLOSE, align
+from .align import CLOSE, align, normalize, similarity
 from .cuts import Frames, Reader, cuts_between
 from .document import DraftRow, Source
 from .scenario import Scenario, read_scenario
@@ -20,7 +20,6 @@ class Draft:
     title: str = ""
     fps: str = "24"
     rows: list[DraftRow] = field(default_factory=list)
-    unused: list[Source] = field(default_factory=list)  # 시나리오에만 있는 대사
     notice: str = ""
 
 
@@ -31,39 +30,106 @@ def frame_rate_name(rate: float | None) -> str:
     return min(plain, key=lambda name: abs(float(FRAME_RATES[name]) - rate))
 
 
+MERGE_GAP = 5.0  # 한 대사의 조각으로 볼 수 있는 발화 사이 간격(초)
+
+
+# "(V.O)", "(OFF)"와 이름 뒤에 붙여 쓴 "VO"는 배역 이름이 아니다
+_DIRECTION = re.compile(r"\s*\([^()]*\)|(?<=[가-힣])\s*(?:V\.?O\.?|OFF)$", re.I)
+
+
+def character_of(speaker: str) -> str:
+    """시나리오의 배역 표기에서 캐릭터 이름만 남긴다. 누구인지 알 수 없는 표기는 비운다."""
+    name = _DIRECTION.sub("", speaker).strip().replace(",", "/")
+    return "" if re.fullmatch(r"(?i)V\.?O\.?|OFF|O\.?S\.?|E|NA", name) else name
+
+
+def _times(spoken, links, count):
+    """시나리오 대사별 (시작, 끝, 들린 말, 시각 추정 여부, 비슷한 정도)와 남는 발화."""
+    found: dict[int, list[int]] = {}
+    for u, (indexes, _) in enumerate(links):
+        for line in indexes:
+            found.setdefault(line, []).append(u)
+    timed, used = {}, set()
+    for line, members in found.items():
+        groups = [[members[0]]]
+        for u in members[1:]:
+            if spoken[u].start - spoken[groups[-1][-1]].end > MERGE_GAP:
+                groups.append([])
+            groups[-1].append(u)
+        best = max(groups, key=lambda g: sum(len(spoken[u].text) for u in g))
+        used.update(best)
+        timed[line] = best
+    return timed, [u for u in range(len(spoken)) if u not in used]
+
+
 def assemble(scenario: Scenario, spoken, sounds, fps: str) -> Draft:
-    """발화와 소리 구간을 시간순 행으로 만든다. 캐릭터 칸은 비운다."""
-    lines = [line for line in scenario.lines if line.spoken]
+    """시나리오 대사를 본문으로 두고 음성에서 시각을 붙인다. 시나리오에 없는 말은 시각 자리에 넣는다.
+
+    찾지 못한 대사의 타임코드는 비운다. 캐릭터는 시나리오 대사에만 채운다.
+    """
+    lines = [line for line in scenario.lines if normalize(line.spoken)]
     links = align([u.text for u in spoken], [line.spoken for line in lines])
+    timed, extra = _times(spoken, links, len(lines))
 
-    def source(line):
-        return Source(line.paragraph, line.speaker, line.text, line.scene)
+    # 한 발화에 여러 대사가 들어 있으면 글자 수 비율로 시각을 나눈다
+    shares: dict[int, list[int]] = {}
+    for line, members in timed.items():
+        if len(members) == 1:
+            shares.setdefault(members[0], []).append(line)
 
-    items = []
-    for utterance, (indexes, ratio) in zip(spoken, links):
-        text = utterance.text
-        if not indexes and utterance.probability < 0.5 and not re.search("[가-힣]", text):
+    rows, position = [], 0.0  # position: 시각 없는 행의 듣기·정지 화면 위치
+    for index, line in enumerate(lines):
+        source = Source(line.paragraph, line.speaker, line.text, line.scene)
+        row = DraftRow(0, "", character_of(line.speaker), line.spoken, sources=[source], scene=line.scene)
+        members = timed.get(index)
+        if not members:
+            row.reason = "영상에서 못 찾음"
+            row.start_seconds, row.end_seconds = position, position + 1.5
+        else:
+            start, end = spoken[members[0]].start, spoken[members[-1]].end
+            reasons = []
+            siblings = sorted(shares.get(members[0], [])) if len(members) == 1 else []
+            if len(siblings) > 1:
+                total = sum(len(lines[i].spoken) for i in siblings)
+                before = sum(len(lines[i].spoken) for i in siblings if i < index)
+                length = end - start
+                start, end = start + length * before / total, start + length * (before + len(line.spoken)) / total
+                reasons.append("시각 추정")
+            row.heard = " ".join(spoken[u].text for u in members)
+            if not reasons and similarity(normalize(row.heard), normalize(line.spoken)) < CLOSE:
+                reasons.append("음성과 다름")
+            row.time = format_like(start, "00:00:00:00", fps)
+            row.start_seconds, row.end_seconds, row.reason = start, end, ", ".join(reasons)
+            position = end
+        rows.append(row)
+
+    added = []
+    for u in extra:
+        utterance = spoken[u]
+        jamo = len(re.findall("[ㄱ-ㅣ]", utterance.text))
+        if jamo > len(utterance.text) * 0.3 or (
+                utterance.probability < 0.5 and not re.search("[가-힣]", utterance.text)):
             sounds = [*sounds, (utterance.start, utterance.end)]  # 알아들을 수 없는 소리
             continue
-        reasons = []
-        if not indexes:
-            reasons.append("영상에만 있음")
-        elif ratio < CLOSE:
-            reasons.append("문구 다름")
-        if utterance.probability < 0.45:
-            reasons.append("불확실한 발성")
-        items.append((utterance.start, utterance.end, text, reasons,
-                      [source(lines[i]) for i in indexes]))
-    items += [(start, end, "", ["소리만 있음"], []) for start, end in sounds]
-    items.sort(key=lambda item: item[0])
+        added.append((utterance.start, utterance.end, utterance.text, "시나리오에 없음"))
+    added += [(start, end, "", "소리만 있음") for start, end in sounds]
 
+    # 시나리오 순서를 따르되 시각이 있는 행은 시간순. 시각 없는 행은 앞 대사 뒤에 붙인다.
+    keyed, last = [], -1.0
+    for order, row in enumerate(rows):
+        if row.time:
+            last = row.start_seconds
+        keyed.append(((last, order), row))
+    for start, end, text, reason in added:
+        row = DraftRow(0, format_like(start, "00:00:00:00", fps), "", text, start_seconds=start,
+                       end_seconds=end, reason=reason, heard=text)
+        keyed.append(((start, len(rows)), row))
     draft = Draft(scenario.season, scenario.episode, scenario.title, fps)
-    for number, (start, end, text, reasons, sources) in enumerate(items, 1):
-        draft.rows.append(DraftRow(
-            number, format_like(start, "00:00:00:00", fps), "", text, start_seconds=start, end_seconds=end,
-            reason=", ".join(reasons), sources=sources, scene=sources[0].scene if sources else ""))
-    used = {i for indexes, _ in links for i in indexes}
-    draft.unused = [source(line) for i, line in enumerate(lines) if i not in used]
+    scene = ""
+    for number, (_, row) in enumerate(sorted(keyed, key=lambda item: item[0]), 1):
+        row.number = number
+        scene = row.scene = row.scene or scene
+        draft.rows.append(row)
     return draft
 
 
@@ -96,6 +162,8 @@ def run(video, scenario_path, progress=lambda message: None) -> Draft:
         for index, row in enumerate(draft.rows):
             if index % 10 == 0:
                 progress(f"컷 번호 읽는 중 {index / len(draft.rows):.0%}")
+            if not row.time:
+                continue
             row.cut, reason = cuts_between(frames, reader, row.start_seconds, row.end_seconds)
             if reason:
                 row.reason = ", ".join(filter(None, (row.reason, reason)))

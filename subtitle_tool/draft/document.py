@@ -26,10 +26,11 @@ class DraftRow(Row):
     reason: str = ""
     sources: list = field(default_factory=list)
     scene: str = ""
+    heard: str = ""  # 영상에서 인식한 말
 
 
 REVIEW = "검수"
-_REVIEW_HEAD = ["본문 행", "타임코드", "컷", "시나리오 문단", "시나리오 배역", "시나리오 원문", "장면", "사유", "끝(초)"]
+_REVIEW_HEAD = ["본문 행", "타임코드", "컷", "시나리오 문단", "시나리오 배역", "시나리오 원문", "장면", "사유", "끝(초)", "들린 말"]
 
 
 class DraftDocument(Document):
@@ -37,7 +38,6 @@ class DraftDocument(Document):
         self.path = None
         self.season, self.episode, self.title, self.fps = draft.season, draft.episode, draft.title, draft.fps
         self.rows = list(draft.rows)
-        self.unused = list(draft.unused)
         self.history = []
         self.dirty = True  # 아직 파일로 저장하지 않았다
         self._new = 0
@@ -61,11 +61,11 @@ class DraftDocument(Document):
 
     def split(self, number: int, position: int, second_time: str) -> int:
         row = self.row(number)
-        new = super().split(number, position, second_time)
+        new = super().split(number, position, second_time if row.time else "")
         second = self.row(new)
         second.start_seconds = self._seconds(second_time, row.start_seconds)
         second.end_seconds = row.end_seconds
-        second.cut, second.sources, second.reason = row.cut, row.sources, row.reason
+        second.cut, second.sources, second.reason, second.heard = row.cut, row.sources, row.reason, row.heard
         self.row(number).end_seconds = second.start_seconds
         return new
 
@@ -75,12 +75,17 @@ class DraftDocument(Document):
         super().merge_below(number)
         first = self.rows[index]
         first.end_seconds = second.end_seconds
+        if not first.time:
+            first.time, first.start_seconds = second.time, second.start_seconds
+        first.heard = " ".join(filter(None, (first.heard, second.heard)))
         cuts = (first.cut + " / " + second.cut).split(" / ")
         first.cut = " / ".join(dict.fromkeys(filter(None, cuts)))
         first.sources = first.sources + [s for s in second.sources if s not in first.sources]
         first.reason = ", ".join(dict.fromkeys(filter(None, f"{first.reason}, {second.reason}".split(", "))))
 
     def add_after(self, number: int, time: str = "", text: str = "") -> int:
+        if not self.row(number).time:
+            time = ""
         start = self._seconds(time, self.row(number).end_seconds)
         new = super().add_after(number, time, text)
         row = self.row(new)
@@ -94,13 +99,6 @@ class DraftDocument(Document):
             for index in targets:
                 self.rows[index] = replace(self.rows[index], character=name)
         return len(targets)
-
-    def nearby_unused(self, number: int) -> list:
-        """연결이 없는 행의 앞뒤 연결 사이에 있는, 아직 쓰이지 않은 시나리오 문장."""
-        index = self.index(number)
-        before = next((r.sources[-1].paragraph for r in reversed(self.rows[:index]) if r.sources), 0)
-        after = next((r.sources[0].paragraph for r in self.rows[index + 1:] if r.sources), None)
-        return [s for s in self.unused if s.paragraph > before and (after is None or s.paragraph < after)]
 
     def save_xlsx(self, path) -> None:
         target = Path(path)
@@ -120,15 +118,12 @@ class DraftDocument(Document):
             if row.scene and row.scene != scene:
                 scene = row.scene
                 sheet.append([scene])
-            sheet.append([row.cut or None, row.time, row.character or None, row.text or None])
+            sheet.append([row.cut or None, row.time or None, row.character or None, row.text or None])
             review.append([sheet.max_row, row.time, row.cut, ", ".join(str(s.paragraph) for s in row.sources),
                            ", ".join(s.speaker for s in row.sources), " ".join(s.text for s in row.sources),
-                           row.scene, row.reason, round(row.end_seconds, 3)])
-        for source in self.unused:  # 본문 행과 영상 시각을 비워 둔다
-            review.append([None, None, None, source.paragraph, source.speaker, source.text, source.scene,
-                           "시나리오에만 있음", None])
+                           row.scene, row.reason, round(row.end_seconds, 3), row.heard])
 
-        for page, widths in ((sheet, (12, 16, 22, 70)), (review, (9, 13, 12, 12, 16, 60, 24, 24, 9))):
+        for page, widths in ((sheet, (12, 16, 22, 70)), (review, (9, 13, 12, 12, 16, 60, 24, 24, 9, 40))):
             for index, width in enumerate(widths):
                 page.column_dimensions[chr(65 + index)].width = width
             for line in page.iter_rows():
@@ -153,21 +148,18 @@ def load_xlsx(path, fps: str = "24") -> DraftDocument:
     def text(value):
         return "" if value is None else str(value).strip()
 
-    notes, unused = {}, []
+    notes = {}
     if REVIEW in book.sheetnames:
         for values in book[REVIEW].iter_rows(min_row=2, values_only=True):
-            values = list(values) + [None] * (9 - len(values))
-            number, time, _cut, paragraph, speaker, original, scene, reason, end = values[:9]
-            if number is None:
-                if original:
-                    unused.append(Source(paragraph or 0, text(speaker), text(original), text(scene)))
-                continue
+            values = list(values) + [None] * (10 - len(values))
+            _number, time, _cut, paragraph, speaker, original, scene, reason, end, heard = values[:10]
             source = [Source(int(text(paragraph).split(",")[0]), text(speaker), text(original), text(scene))] \
                 if text(paragraph) else []
-            # 엑셀에서 행을 옮겨도 맞도록 타임코드로 연결한다
-            notes.setdefault(text(time), []).append((source, text(reason), end))
+            # 엑셀에서 행을 옮겨도 맞도록 타임코드(없으면 원문)로 연결한다
+            key = text(time) or f"원문:{text(original)}"
+            notes.setdefault(key, []).append((source, text(reason), end, text(heard)))
 
-    rows, scene = [], ""
+    rows, scene, position = [], "", 0.0
     for number, values in enumerate(sheet.iter_rows(min_row=4, max_col=4, values_only=True), 4):
         cut, time, character, line = (text(v) for v in values)
         if not time and not line:
@@ -176,14 +168,15 @@ def load_xlsx(path, fps: str = "24") -> DraftDocument:
         try:
             start = float(to_seconds(time, fps))
         except ValueError:
-            start = 0.0
-        sources, reason, end = notes.get(time, []).pop(0) if notes.get(time) else ([], "", None)
-        rows.append(DraftRow(number, time, character, line, cut=cut, start_seconds=start,
-                             end_seconds=float(end) if end else start + 1.5,
-                             reason=reason, sources=sources, scene=scene))
+            start = position
+        key = time or next((k for k, v in notes.items() if k.startswith("원문:") and v and line in k), "")
+        sources, reason, end, heard = notes[key].pop(0) if notes.get(key) else ([], "", None, "")
+        position = float(end) if end else start + 1.5
+        rows.append(DraftRow(number, time, character, line, cut=cut, start_seconds=start, end_seconds=position,
+                             reason=reason, sources=sources, scene=scene, heard=heard))
     head = text(sheet.cell(2, 3).value)
     episode, _, title = head.partition("<")
     document = DraftDocument(Draft(text(sheet.cell(1, 1).value), episode.strip(), title.rstrip(">").strip(),
-                                   fps, rows, unused))
+                                   fps, rows))
     document.path, document.dirty = Path(path), False
     return document

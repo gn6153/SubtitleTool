@@ -88,4 +88,12 @@ def align(spoken: list[str], script: list[str]) -> list[tuple[list[int], float]]
         if scored[0] >= 0.6:
             result[i] = ([scored[1]], scored[0])
             used.add(scored[1])
+    # 장면 순서가 바뀐 영상: 남은 긴 발화와 남은 대사 중 아주 비슷한 것을 찾는다
+    for i, (links, _) in enumerate(result):
+        if links or len(u[i]) < 6:
+            continue
+        ratio, j = max(((similarity(u[i], s[j]), j) for j in range(m) if j not in used), default=(0.0, None))
+        if ratio >= 0.7:
+            result[i] = ([j], ratio)
+            used.add(j)
     return result

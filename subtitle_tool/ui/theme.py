@@ -76,7 +76,7 @@ def install(root: tk.Tk) -> None:
         for name, family, size, weight in (
             ("font_title", body, 16, "bold"), ("font_heading", body, 12, "bold"),
             ("font_body", body, 10, "normal"), ("font_small", body, 9, "normal"),
-            ("font_bold", body, 10, "bold"), ("font_edit", body, 13, "normal"))
+            ("font_bold", body, 10, "bold"), ("font_edit", body, 13, "normal"), ("font_percent", body, 56, "bold"))
     }
     font.nametofont("TkDefaultFont", root).configure(family=body, size=10)
     root.configure(background=bg)
@@ -116,6 +116,14 @@ def install(root: tk.Tk) -> None:
         style.map(name, bordercolor=[("focus", focus)], fieldbackground=[("readonly", surface_inset)],
                   selectbackground=[("focus", row_selected)], selectforeground=[("focus", text)])
     style.configure("Placeholder.TEntry", foreground=text_mute)
+    style.configure("Sub.TLabel", font="font_heading", foreground=text_sub)
+    style.configure("Percent.TLabel", font="font_percent")
+    style.configure("Chip.TRadiobutton", padding=(12, 5), background=bg, foreground=text_sub,
+                    indicatorsize=0, borderwidth=0)
+    style.layout("Chip.TRadiobutton", [("Radiobutton.padding", {"sticky": "nswe", "children": [
+        ("Radiobutton.label", {"sticky": "nswe"})]})])
+    style.map("Chip.TRadiobutton", background=[("selected", surface_pick), ("active", surface_hover)],
+              foreground=[("selected", text)])
     style.configure("TScrollbar", background=surface_pick, troughcolor=surface_inset, arrowcolor=text)
     style.map("TScrollbar", background=[("active", secondary_hover)])
     style.configure("Horizontal.TProgressbar", background=primary, troughcolor=surface_inset,
