@@ -9,6 +9,7 @@ Python 3.14와 FFmpeg가 필요하다.
 ```
 pip install -r requirements.txt
 winget install Gyan.FFmpeg
+python tools/fetch_model.py
 ```
 
 ## 실행
@@ -25,6 +26,8 @@ python tools/build_windows.py
 ```
 
 처음 빌드할 때 FFmpeg(LGPL 공유 빌드)를 `vendor/`에 내려받아 배포본의 `ffmpeg/` 폴더에 넣는다.
+
+음성 인식 모델(faster-whisper small, 약 470MB)도 배포본의 `models/`에 들어간다. 분석은 이 PC에서만 하며 영상과 대본을 밖으로 보내지 않는다.
 
 `dist/SubtitleTool-<버전>.zip`이 만들어진다. 받는 사람은 압축을 풀고 `SubtitleTool.exe`를 실행한다([설치안내.txt](설치안내.txt)). Python은 필요 없다. 버전은 `subtitle_tool/__init__.py`에서 올린다.
 

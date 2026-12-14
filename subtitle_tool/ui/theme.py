@@ -118,6 +118,8 @@ def install(root: tk.Tk) -> None:
     style.configure("Placeholder.TEntry", foreground=text_mute)
     style.configure("TScrollbar", background=surface_pick, troughcolor=surface_inset, arrowcolor=text)
     style.map("TScrollbar", background=[("active", secondary_hover)])
+    style.configure("Horizontal.TProgressbar", background=primary, troughcolor=surface_inset,
+                    bordercolor=line, lightcolor=primary, darkcolor=primary)
     style.configure("Treeview", background=surface, fieldbackground=surface, foreground=text,
                     rowheight=rowheight, borderwidth=1, relief="flat")
     style.map("Treeview", background=[("selected", row_selected)], foreground=[("selected", text)])

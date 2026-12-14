@@ -220,17 +220,25 @@ class SubtitleLayout(Workspace):
 class DraftScreen(Workspace):
     title = "1차 대본 만들기"
     columns = (("번호", 50, False), ("컷", 120, False), ("타임코드", 110, False),
-               ("캐릭터", 130, False), ("대사", 420, True), ("사유", 130, False))
+               ("캐릭터", 130, False), ("대사", 360, True), ("사유", 200, False))
     save_actions = ("선택 행에 캐릭터 지정", "XLSX 저장")
 
     def build_side(self, parent):
         files = self.group(parent, "파일")
         self.button(files, "영상 선택").grid(row=0, column=0, sticky="w", pady=2)
-        self.button(files, "시나리오 선택").grid(row=1, column=0, sticky="w", pady=2)
+        self.video_info = ttk.Label(files, text="", style="Meta.TLabel", wraplength=230)
+        self.video_info.grid(row=1, column=0, sticky="w")
+        self.button(files, "시나리오 선택").grid(row=2, column=0, sticky="w", pady=2)
+        self.scenario_info = ttk.Label(files, text="", style="Meta.TLabel", wraplength=230)
+        self.scenario_info.grid(row=3, column=0, sticky="w")
         row = ttk.Frame(parent, style="Card.TFrame")
         row.pack(fill="x")
         self.button(row, "분석 시작", "Primary.TButton").pack(side="left")
         self.button(row, "취소").pack(side="left", padx=6)
+        self.progress = ttk.Progressbar(parent, mode="indeterminate", length=230)
+        self.progress.pack(fill="x", pady=(10, 4))
+        self.progress_info = ttk.Label(parent, text="", style="Meta.TLabel", wraplength=230)
+        self.progress_info.pack(anchor="w")
 
     def build_fields(self, parent):
         top = ttk.Frame(parent, style="Card.TFrame")
@@ -242,7 +250,7 @@ class DraftScreen(Workspace):
         source.grid(row=1, column=0, sticky="ew", pady=(6, 0))
         source.columnconfigure(1, weight=1)
         ttk.Label(source, text="시나리오", width=8).grid(row=0, column=0, sticky="w")
-        self.source_text = ttk.Label(source, text="—", font="font_edit")
+        self.source_text = ttk.Label(source, text="—", font="font_edit", wraplength=520)
         self.source_text.grid(row=0, column=1, sticky="w", padx=12)
         self.button(source, "↓ 본문에 넣기").grid(row=0, column=2, sticky="e")
         body = ttk.Frame(parent, style="Card.TFrame")
@@ -253,7 +261,7 @@ class DraftScreen(Workspace):
         self.text.grid(row=0, column=1, sticky="ew")
 
     def build_extra(self, card):
-        frame = tk.Canvas(card, width=288, height=162, background=theme.surface_inset,
+        frame = self.still = tk.Canvas(card, width=288, height=162, background=theme.surface_inset,
                           highlightthickness=1, highlightbackground=theme.line)
         frame.create_text(144, 81, text="선택 행의 정지 화면", fill=theme.text_mute, font="font_body")
         frame.grid(row=0, column=1, sticky="n", padx=(12, 0))

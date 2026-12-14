@@ -74,10 +74,14 @@ class Document:
         self._new -= 1
         return self._new
 
+    def _blank(self, row, **changes):
+        """row 아래에 새로 만드는 행."""
+        return Row(**{"number": self._next_number(), "character": row.character, **changes})
+
     def add_after(self, number: int, time: str = "", text: str = "") -> int:
         index = self.index(number)
         self._remember()
-        row = Row(self._next_number(), time, self.rows[index].character, text)
+        row = self._blank(self.rows[index], time=time, text=text)
         self.rows.insert(index + 1, row)
         return row.number
 
@@ -93,7 +97,8 @@ class Document:
         if not first or not second:
             raise ValueError("나눌 위치를 문장 중간에서 고르세요")
         self._remember()
-        new = Row(self._next_number(), second_time, row.character, second, row.end)
+        new = self._blank(row, time=second_time, text=second)
+        new.end = row.end
         self.rows[index] = replace(row, text=first, end=None)
         self.rows.insert(index + 1, new)
         return new.number

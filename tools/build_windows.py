@@ -12,6 +12,7 @@ NAME = "SubtitleTool"
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 from fetch_ffmpeg import fetch  # noqa: E402
+from fetch_model import fetch as fetch_model  # noqa: E402
 from subtitle_tool import __version__  # noqa: E402
 
 
@@ -43,16 +44,20 @@ def check(executable: Path) -> None:
 
 
 def main() -> None:
-    ffmpeg = fetch()
+    ffmpeg, model = fetch(), fetch_model()
     work, release = ROOT / "build", ROOT / "dist"
     work.mkdir(exist_ok=True)
     # 모델과 FFmpeg가 들어가면 커지므로 실행할 때마다 푸는 onefile 대신 폴더 방식을 쓴다.
     subprocess.run([
         sys.executable, "-m", "PyInstaller", "--onedir", "--windowed", "--noupx", "--noconfirm",
         "--name", NAME, "--paths", str(ROOT), "--workpath", str(work), "--specpath", str(work),
-        "--distpath", str(release), str(ROOT / "tools" / "app_entry.py"),
+        "--distpath", str(release),
+        # 음성 감지 모델(faster_whisper/assets)과 Windows OCR 연결 모듈은 자동으로 잡히지 않는다.
+        "--collect-data", "faster_whisper", "--collect-binaries", "ctranslate2", "--collect-all", "winrt",
+        str(ROOT / "tools" / "app_entry.py"),
     ], cwd=ROOT, env=build_environment(work), check=True)
     shutil.copytree(ffmpeg, release / NAME / "ffmpeg", ignore=shutil.ignore_patterns("version.txt"))
+    shutil.copytree(model, release / NAME / "models" / model.name, ignore=shutil.ignore_patterns(".cache"))
     check(release / NAME / f"{NAME}.exe")
     shutil.copyfile(ROOT / "설치안내.txt", release / NAME / "설치안내.txt")
     print(shutil.make_archive(str(release / f"{NAME}-{__version__}"), "zip", release, NAME))

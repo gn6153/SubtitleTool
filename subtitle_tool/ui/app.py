@@ -2,8 +2,8 @@ import tkinter as tk
 from tkinter import ttk
 
 from . import theme
+from .draft import DraftScreen
 from .subtitle import SubtitleScreen
-from .workspace import DraftScreen
 
 SCREENS = (
     (DraftScreen, "영상 + 시나리오 → 검수용 XLSX"),

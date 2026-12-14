@@ -2,6 +2,14 @@ faster-whisper==1.2.1
 # av 19는 faster-whisper 1.2.1의 음성 읽기와 맞지 않는다
 av>=16,<17
 openpyxl==3.1.5
+# 컷 번호를 읽는 Windows 내장 OCR 연결
+winrt-runtime==4.2.1
+winrt-Windows.Foundation==4!10.0.28000.3231
+winrt-Windows.Foundation.Collections==4!10.0.28000.3231
+winrt-Windows.Globalization==4!10.0.28000.3231
+winrt-Windows.Graphics.Imaging==4!10.0.28000.3231
+winrt-Windows.Media.Ocr==4!10.0.28000.3231
+winrt-Windows.Storage.Streams==4!10.0.28000.3231
 python-docx==1.2.0
 pytest==9.2.0
 pyinstaller==6.22.3

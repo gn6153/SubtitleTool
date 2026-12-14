@@ -20,7 +20,7 @@ class Limits:
 
 
 # 납품처 기준이 정해지기 전의 임시값
-PRESETS = {"ko": Limits(line_chars=16, cps=12), "en": Limits(line_chars=42, cps=17)}
+PRESETS = {"ko": Limits(line_chars=16, cps=12), "en": Limits(line_chars=70, cps=17)}
 
 
 @dataclass
@@ -52,28 +52,33 @@ def _stack(lines: list[str], limits: Limits) -> str:
     wrapped = "\n".join(wrap(line, limits.line_chars, limits.lines) for line in lines)
     if wrapped.count("\n") < limits.lines:
         return wrapped
-    # 너무 긴 줄(한도의 1.5배 초과)이 있으면 그 행만 나눈다.
-    return "\n".join(line if len(line) <= limits.line_chars * 3 // 2
+    # 한도를 조금 넘는 줄은 그대로 두고, 훨씬 긴 줄이 있으면 그 행만 나눈다.
+    return "\n".join(line if len(line) <= min(limits.line_chars * 6 // 5, limits.line_chars + 8)
                      else wrap(line, limits.line_chars, limits.lines) for line in lines)
 
 
 def _pieces(row: Row, cast: set[str], limits: Limits) -> list[str]:
-    """한 행을 자막 단위 문구로 나눈다. 모두 들어가면 '/'로 함께 둔다."""
+    """한 행을 줄바꿈까지 마친 자막 문구로 나눈다. 화자가 다르면 줄을 바꾼다."""
     parts = parse(row.character, row.text, cast)
     capacity = limits.line_chars * limits.lines
-    joined = " / ".join(p.render() for p in parts)
-    if len(joined) <= capacity:
-        return [joined]
-    result = []
+    result: list[str] = []
     for part in parts:
         prefix = len(part.render()) - len(part.text)
         # 지문만 있는 공통 대사는 배역 목록이 길어도 억지로 나누지 않는다.
         if part.text.startswith("(") and part.text.endswith(")"):
-            result.append(part.render())
-            continue
-        for index, text in enumerate(split_text(part.text, max(capacity - prefix, limits.line_chars))):
-            label = f"{part.label}: {text}" if part.label else text
-            result.append(f"{part.notes} {label}".strip() if index == 0 else label)
+            chunks = [part.render()]
+        else:
+            chunks = []
+            for index, text in enumerate(split_text(part.text, max(capacity - prefix, limits.line_chars))):
+                label = f"{part.label}: {text}" if part.label else text
+                chunks.append(f"{part.notes} {label}".strip() if index == 0 else label)
+        for position, chunk in enumerate(chunks):
+            wrapped = wrap(chunk, limits.line_chars, limits.lines)
+            # 앞 화자의 자막에 줄이 남으면 함께 둔다
+            if position == 0 and result and f"{result[-1]}\n{wrapped}".count("\n") < limits.lines:
+                result[-1] += f"\n{wrapped}"
+            else:
+                result.append(wrapped)
     return result
 
 
@@ -108,11 +113,9 @@ def build_cues(rows: list[Row], limits: Limits, fps: str = "24", offset=0,
         else:  # 같은 시각의 행은 원래 순서대로 한 자막에 줄을 나눠 표시한다
             texts = [None]
         numbers = [row.number for row, _ in members]
-        lines = [" / ".join(p.render() for p in parse(row.character, row.text, cast)) for row, _ in members]
+        parts = [p for row, _ in members for p in parse(row.character, row.text, cast)]
         if texts == [None]:
-            texts = [_stack(lines, limits)]
-        else:
-            texts = [wrap(text, limits.line_chars, limits.lines) for text in texts]
+            texts = [_stack([p.render() for p in parts], limits)]
 
         total = sum(_length(t) for t in texts)
         explicit = max((end for _, end in members if end is not None), default=None)

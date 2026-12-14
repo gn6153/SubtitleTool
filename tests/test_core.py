@@ -4,7 +4,7 @@ import pytest
 
 from subtitle_tool.core.cues import PRESETS, Limits, build_cues
 from subtitle_tool.core.script import Row, read_rows
-from subtitle_tool.core.speaker import cast_keys, parse
+from subtitle_tool.core.speaker import cast_keys, compact_label, parse
 from subtitle_tool.core.srt import save_srt, to_srt
 from subtitle_tool.core.timecode import srt_time, to_seconds
 
@@ -79,7 +79,7 @@ def test_same_time_rows_become_one_cue_in_order_a04():
 
 
 def test_unsorted_rows_are_ordered_and_do_not_overlap():
-    rows = [Row(5, "00:00:02:00", "Hero", "Second line here."), Row(6, "00:00:01:00", "Hero", "First line here.")]
+    rows = [Row(5, "00:00:02:00", "Pet", "Second line here."), Row(6, "00:00:01:00", "Hero", "First line here.")]
     first, second = build_cues(rows, EN)
     assert first.rows == [6] and first.end <= second.start
 
@@ -92,7 +92,7 @@ def test_missing_time_blocks_saving(tmp_path):
 
 def test_fast_line_warns_without_moving_next_a06():
     rows = [Row(5, "00:00:01:00", "Hero", "This sentence is far too long to read in one second."),
-            Row(6, "00:00:02:00", "Hero", "Next.")]
+            Row(6, "00:00:02:00", "Pet", "Next.")]
     cues = build_cues(rows, EN)
     assert "읽기 속도 초과" in [i.message for i in cues[0].issues]
     assert srt_time(cues[1].start) == "00:00:02,000"
@@ -135,3 +135,15 @@ def test_label_is_not_broken_and_stacked_rows_stay_short():
     rows = [Row(5, "00:00:01:00", "Hero", "We should head back to the camp now."),
             Row(6, "00:00:01:00", "Creature", "Pi!")]
     assert texts(rows, Limits(line_chars=36)) == ["Hero: We should head back to the camp now.\nCreature: Pi!"]
+
+
+def test_speakers_get_own_lines():
+    cues = build_cues([Row(1, "00:00:01:00", "Hero / Pet", "Hero: Huh?\nPet: Tang?")], PRESETS["en"], "24")
+    assert cues[0].text == "Hero: Huh?\nPet: Tang?"
+
+
+def test_numbered_roles_are_grouped():
+    assert compact_label("Male 1 / Male 2 / Male 3 / Female 1") == "Male 1/2/3 / Female 1"
+    assert compact_label("주민A/주민B") == "주민A/B"
+    assert compact_label("Hero / Pet") == "Hero / Pet"
+    assert compact_label("Phantom Claw 2") == "Phantom Claw 2"
