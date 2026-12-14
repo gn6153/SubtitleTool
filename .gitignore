@@ -1,0 +1,17 @@
+# 제작 자료와 결과물은 저장소에 올리지 않는다
+data/
+output/
+models/
+*.mp4
+*.mov
+*.wav
+*.xlsx
+*.docx
+*.srt
+
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+build/
+dist/
