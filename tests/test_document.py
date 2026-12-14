@@ -61,3 +61,22 @@ def test_saved_copy_keeps_scene_rows_and_original_is_untouched(source, tmp_path)
 def test_time_keeps_source_format():
     assert format_like(1.5, "00:00:00:00", "24") == "00:00:01:12"
     assert format_like(1.5, "00:00:00,000", "24") == "00:00:01,500"
+
+
+def test_detects_script_sheet_and_language_columns(tmp_path):
+    from subtitle_tool.core.script import detect
+
+    book = openpyxl.Workbook()
+    book.active.title = "cast"
+    book.active.append(["name"])
+    sheet = book.create_sheet("script")
+    for values in (["title"], ["info"], ["컷넘버", None, "인물", "대사", "Character (ENG)", "Dialogue (ENG)"],
+                   [None, "00:00:01:00", "주인공", "안녕하세요.", "Hero", "Hello."]):
+        sheet.append(values)
+    path = tmp_path / "both.xlsx"
+    book.save(path)
+
+    mapping, languages = detect(path)
+    assert (mapping.sheet, mapping.first_row, mapping.text) == ("script", 4, "D")
+    assert (languages["영문"].character, languages["영문"].text) == ("E", "F")
+    assert [r.text for r in read_rows(path, languages["영문"])] == ["Hello."]

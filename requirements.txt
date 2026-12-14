@@ -1,4 +1,6 @@
 faster-whisper==1.2.1
+# av 19는 faster-whisper 1.2.1의 음성 읽기와 맞지 않는다
+av>=16,<17
 openpyxl==3.1.5
 python-docx==1.2.0
 pytest==9.2.0

@@ -125,3 +125,13 @@ def test_correction_needs_same_script_row_and_text_a14():
     fixes = [{"script": "s1.xlsx", "row": 5, "before": "Po.", "after": "Pi."}]
     assert [r.text for r in corrections.apply(rows, fixes, "s1.xlsx")] == ["Pi.", "Po."]
     assert [r.text for r in corrections.apply(rows, fixes, "s2.xlsx")] == ["Po.", "Po."]
+
+
+def test_label_is_not_broken_and_stacked_rows_stay_short():
+    from subtitle_tool.core.split import wrap
+
+    lines = wrap("Guard One / Guard Robot 2: (impact grunt)", 30, 2).split("\n")
+    assert any("Guard Robot 2:" in line for line in lines)
+    rows = [Row(5, "00:00:01:00", "Hero", "We should head back to the camp now."),
+            Row(6, "00:00:01:00", "Creature", "Pi!")]
+    assert texts(rows, Limits(line_chars=36)) == ["Hero: We should head back to the camp now.\nCreature: Pi!"]

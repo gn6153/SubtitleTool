@@ -10,7 +10,7 @@ import openpyxl
 from .. import media
 from ..core.cues import ERROR, Limits, build_cues
 from ..core.document import Document, format_like, free_name, time_text
-from ..core.script import Mapping
+from ..core.script import Mapping, detect
 from ..core.speaker import cast_keys, normalize_character, parse
 from ..core.srt import save_srt
 from ..core.timecode import srt_time, to_seconds
@@ -31,6 +31,7 @@ class SubtitleScreen(SubtitleLayout):
         self.loaded = ("", "", "")       # 편집 칸에 채운 값
         self.items: dict[str, tuple] = {}
         self.shortcuts: list[str] = []
+        self.languages: dict[str, Mapping] = {}  # 파일에서 찾은 언어별 열
         self._connect()
 
     # --- 연결 ---------------------------------------------------------------
@@ -49,7 +50,8 @@ class SubtitleScreen(SubtitleLayout):
         for widget in (self.sheet, self.first_row, self.time_column, self.character_column, self.text_column):
             for event in ("<<ComboboxSelected>>", "<Return>", "<FocusOut>"):
                 widget.bind(event, self._mapping_changed, add="+")
-        for widget in (self.language, self.fps, self.offset, *self.limit_entries.values()):
+        self.language.bind("<<ComboboxSelected>>", self._language_changed)
+        for widget in (self.fps, self.offset, *self.limit_entries.values()):
             for event in ("<<ComboboxSelected>>", "<Return>", "<FocusOut>"):
                 widget.bind(event, lambda e: self.refresh(), add="+")
         self.find_entry.bind("<Return>", lambda e: self.find_step(1))
@@ -105,8 +107,28 @@ class SubtitleScreen(SubtitleLayout):
             raise ValueError("시작 행은 1 이상의 숫자입니다")
         return Mapping(self.sheet.get() or None, int(row), *letters)
 
+    def _set_columns(self, mapping: Mapping):
+        if mapping.sheet:
+            self.sheet.set(mapping.sheet)
+        for widget, value in ((self.first_row, str(mapping.first_row)), (self.time_column, mapping.time),
+                              (self.character_column, mapping.character), (self.text_column, mapping.text)):
+            widget.delete(0, "end")
+            widget.insert(0, value)
+
+    def _language_changed(self, _event=None):
+        """한영 열이 함께 있으면 고른 언어의 열을 다시 읽는다."""
+        wanted = self.languages.get(self.language.get())
+        if not self.document or not wanted or wanted == self.document.mapping:
+            self.refresh()
+        elif self.can_leave():
+            self._set_columns(wanted)
+            self.load(self.document.path)
+
     def load(self, path: Path, new_file=False):
         try:
+            if new_file:
+                mapping, self.languages = detect(path)
+                self._set_columns(mapping)
             book = openpyxl.load_workbook(path, read_only=True)
             sheets = book.sheetnames
             book.close()

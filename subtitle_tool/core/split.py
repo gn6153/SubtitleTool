@@ -53,11 +53,29 @@ def split_text(text: str, limit: int) -> list[str]:
     return _pack(units, limit)
 
 
+def _keep_labels(tokens: list[str], width: int) -> list[str]:
+    """'Phantom Claw 2:' 같은 배역명 중간에서는 줄을 바꾸지 않는다."""
+    result: list[str] = []
+    start = 0  # 지금 배역명이 시작할 수 있는 위치
+    for token in tokens:
+        result.append(token)
+        if token == "/" or token.startswith("("):
+            start = len(result)
+        elif token.endswith(":"):
+            label = " ".join(result[start:])
+            if "/" not in result[start:] and len(label) <= width:
+                result[start:] = [label]
+            start = len(result)
+        elif _SENTENCE_END.search(token):
+            start = len(result)
+    return result
+
+
 def wrap(text: str, width: int, max_lines: int) -> str:
     """width를 넘으면 줄 길이가 고르게 되도록 나눈다. 나눌 수 없으면 그대로 둔다."""
     if len(text) <= width or max_lines < 2:
         return text
-    tokens = words(text)
+    tokens = _keep_labels(words(text), width)
     for target in range(max(1, len(text) // max_lines), len(text) + 1):
         lines = _pack(tokens, target)
         if len(lines) <= max_lines:
