@@ -8,6 +8,7 @@ from fractions import Fraction
 from pathlib import Path
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+BLOCKED = "FFmpeg를 실행하지 못했습니다. 백신이 검사 중이거나 막았을 수 있으니 잠시 뒤 다시 시도하세요."
 
 
 def find_tool(name: str) -> str | None:
@@ -39,10 +40,13 @@ def probe(path) -> Video:
     tool = find_tool("ffprobe")
     if not tool:
         raise RuntimeError("FFmpeg가 없어 영상 정보를 읽을 수 없습니다")
-    done = subprocess.run(
-        [tool, "-v", "error", "-show_entries", "format=duration:stream=codec_type,avg_frame_rate",
-         "-of", "json", str(path)],
-        capture_output=True, encoding="utf-8", creationflags=_NO_WINDOW, timeout=60)
+    try:
+        done = subprocess.run(
+            [tool, "-v", "error", "-show_entries", "format=duration:stream=codec_type,avg_frame_rate",
+             "-of", "json", str(path)],
+            capture_output=True, encoding="utf-8", creationflags=_NO_WINDOW, timeout=60)
+    except OSError as error:
+        raise RuntimeError(BLOCKED) from error
     if done.returncode:
         raise RuntimeError("영상 파일을 읽을 수 없습니다")
     data = json.loads(done.stdout)
@@ -56,6 +60,9 @@ def play(path, start: float, length: float) -> subprocess.Popen:
     tool = find_tool("ffplay")
     if not tool:
         raise RuntimeError("FFmpeg(ffplay)가 없어 소리를 들을 수 없습니다")
-    return subprocess.Popen(
-        [tool, "-nodisp", "-autoexit", "-loglevel", "quiet", "-ss", f"{start:.3f}", "-t", f"{length:.3f}",
-         str(path)], creationflags=_NO_WINDOW)
+    try:
+        return subprocess.Popen(
+            [tool, "-nodisp", "-autoexit", "-loglevel", "quiet", "-ss", f"{start:.3f}", "-t", f"{length:.3f}",
+             str(path)], creationflags=_NO_WINDOW)
+    except OSError as error:
+        raise RuntimeError(BLOCKED) from error

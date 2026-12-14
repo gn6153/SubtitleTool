@@ -2,6 +2,7 @@
 data/
 output/
 models/
+vendor/
 *.mp4
 *.mov
 *.wav
