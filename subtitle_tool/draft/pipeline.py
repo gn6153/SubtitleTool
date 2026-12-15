@@ -2,13 +2,13 @@
 import os
 import re
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from ..core.document import format_like
 from ..core.timecode import FRAME_RATES
 from . import speech
 from .align import CLOSE, align, normalize, similarity
-from .cuts import Frames, Reader, cuts_between
+from .cuts import Frames, Reader, cut_runs, cut_samples
 from .document import DraftRow, Source
 from .scenario import Scenario, read_scenario
 
@@ -153,6 +153,48 @@ def assemble(scenario: Scenario, spoken, sounds, fps: str) -> Draft:
     return draft
 
 
+def _cut_text(text: str, fractions: list[float]) -> list[str] | None:
+    """글자 수 비율로 나누되 가까운 띄어쓰기에 맞춘다. 나눌 수 없으면 None."""
+    if not text or len(text) < len(fractions) + 1:
+        return None
+    marks, last = [], 0
+    for fraction in fractions:
+        want = round(len(text) * fraction)
+        spaces = [i + 1 for i, c in enumerate(text) if c == " " and last < i + 1 < len(text)]
+        at = min(spaces, key=lambda i: abs(i - want)) if spaces else want
+        at = min(max(at, last + 1), len(text) - 1)
+        if at <= last:
+            return None
+        marks.append(at)
+        last = at
+    parts = [text[a:b].strip() for a, b in zip([0, *marks], [*marks, len(text)])]
+    return parts if all(parts) else None
+
+
+def split_by_cuts(row: DraftRow, runs, fps: str) -> list[DraftRow]:
+    """한 행이 여러 컷에 걸치면 컷마다 행을 나눈다. 말이 한 호흡으로 이어져 나눌 수 없으면 한 행에 "A / B"로 둔다."""
+    if len(runs) < 2:
+        row.cut = runs[0][0] if runs else ""
+        return [row]
+    length = row.end_seconds - row.start_seconds
+    edges = [(runs[i][2] + runs[i + 1][1]) / 2 for i in range(len(runs) - 1)]  # 컷이 바뀐 시각
+    fractions = [(edge - row.start_seconds) / length for edge in edges] if length > 0 else []
+    parts = _cut_text(row.text, fractions) if fractions else None
+    if not parts:
+        row.cut = " / ".join(run[0] for run in runs)
+        return [row]
+    heard = _cut_text(row.heard, fractions) or [row.heard] + [""] * len(edges)
+    bounds = [row.start_seconds, *edges, row.end_seconds]
+    rows = []
+    for index, (run, text) in enumerate(zip(runs, parts)):
+        start, end = bounds[index], bounds[index + 1]
+        piece = replace(row, text=text, cut=run[0], start_seconds=start, end_seconds=end,
+                        sources=list(row.sources), heard=heard[index])
+        piece.time = format_like(start, "00:00:00:00", fps) if row.time else ""
+        rows.append(piece)
+    return rows
+
+
 def run(video, scenario_path, progress=lambda message: None) -> Draft:
     from .. import media
 
@@ -179,14 +221,20 @@ def run(video, scenario_path, progress=lambda message: None) -> Draft:
         draft.notice = f"컷 번호를 읽지 못했습니다: {error}"
         return draft
     try:
+        rows = []
         for index, row in enumerate(draft.rows):
             if index % 10 == 0:
                 progress(f"컷 번호 읽는 중 {index / len(draft.rows):.0%}")
             if not row.time:
+                rows.append(row)
                 continue
-            row.cut, reason = cuts_between(frames, reader, row.start_seconds, row.end_seconds)
+            samples, reason = cut_samples(frames, reader, row.start_seconds, row.end_seconds)
             if reason:
                 row.reason = ", ".join(filter(None, (row.reason, reason)))
+            rows += split_by_cuts(row, cut_runs(samples), draft.fps)
+        for number, row in enumerate(rows, 1):
+            row.number = number
+        draft.rows = rows
     finally:
         frames.close()
     return draft

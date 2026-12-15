@@ -252,7 +252,8 @@ class SubtitleScreen(Analysis, StillView, EditorActions, SubtitleLayout):
                 listed.add(number)
                 row = rows[number]
                 issues = [i for i in cue.issues if i.level == ERROR or number not in self.confirmed]
-                level = "err" if any(i.level == ERROR for i in issues) else "warn" if issues else ""
+                level = "err" if any(i.level == ERROR for i in issues) else "warn" if issues or (
+                    number in flagged and number not in self.confirmed) else ""
                 # 같은 시각의 행이 한 자막이 되면, 편집할 수 있게 행마다 한 줄씩 보여 준다.
                 shown = cue.text if len(cue.rows) == 1 else " / ".join(
                     p.render() for p in parse(row.character, row.text, cast))
@@ -310,7 +311,7 @@ class SubtitleScreen(Analysis, StillView, EditorActions, SubtitleLayout):
         self.preview.configure(text=f"자막 미리보기: {shown or '—'}")
         self._show_sync(number)
         self._show_still()
-        self._update_strip()
+        self._after_fill()
 
     def _editor_values(self):
         return (self.time_entry.get().strip(), self.character.get().strip(),

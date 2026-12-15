@@ -23,7 +23,7 @@ primary_pressed = "#a81d31"
 secondary_hover = "#263241"
 focus = "#5fd3ee"
 row_selected = "#23466b"
-warn_bg, err_bg = "#2d2112", "#331519"
+warn_bg, err_bg, info_bg = "#2d2112", "#331519", "#122b3d"  # 행 배경: 오류(빨강) · 경고(호박) · 참고(파랑)
 amber = "#e8b04a"
 confirm_bg, confirm_border, confirm_text = "#12331f", "#3f9a5d", "#c9f4d6"
 band = "#1f3a52"
@@ -149,6 +149,7 @@ def install(root: tk.Tk) -> None:
     style.map("Confirm.TButton", background=[("disabled", surface_hover), ("pressed", "#0d2817"), ("active", "#194a2c")],
               foreground=[("disabled", text_mute)], bordercolor=[("focus", focus), ("disabled", ctl_border)])
     style.configure("Now.TLabel", font="font_heading", foreground=focus)
+    style.configure("Notice.TLabel", font="font_small", foreground=amber)  # 지나치기 쉬운 주의 안내
     style.configure("TScrollbar", background=surface_pick, troughcolor=surface_inset, arrowcolor=text)
     style.map("TScrollbar", background=[("active", secondary_hover)])
     style.configure("Horizontal.TProgressbar", background=primary, troughcolor=surface_inset,

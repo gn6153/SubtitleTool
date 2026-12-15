@@ -72,14 +72,14 @@ def choose(corner, name) -> tuple[str, str]:
     return (f"{number} {suffix}".strip() if number else ""), ""
 
 
-def cuts_between(frames: Frames, reader: Reader, start: float, end: float, step: float = 0.5):
-    """발화가 걸친 컷 번호를 순서대로 모은다."""
+def cut_samples(frames: Frames, reader: Reader, start: float, end: float, step: float = 0.5):
+    """구간을 일정 간격으로 훑어 (시각, 컷 번호) 목록과 사유를 돌려준다. 못 읽은 곳은 건너뛴다."""
     times = [start + 0.04]
     while times[-1] + step < end:
         times.append(times[-1] + step)
     if end - 0.08 > times[-1]:
         times.append(end - 0.08)
-    found: list[str] = []
+    samples: list[tuple[float, str]] = []
     reasons = set()
     for time in times:
         frame = frames.at(time)
@@ -88,6 +88,25 @@ def cuts_between(frames: Frames, reader: Reader, start: float, end: float, step:
         cut, reason = reader.cut(frame)
         if reason:
             reasons.add(reason)
-        if cut and cut not in found:
-            found.append(cut)
-    return " / ".join(found), ", ".join(sorted(reasons))
+        if cut:
+            samples.append((time, cut))
+    return samples, ", ".join(sorted(reasons))
+
+
+def cut_runs(samples):
+    """표본을 컷 번호가 바뀌는 곳에서 끊어 [(컷, 처음 본 시각, 마지막으로 본 시각)]으로 묶는다."""
+    runs: list[list] = []
+    for time, cut in samples:
+        if runs and runs[-1][0] == cut:
+            runs[-1][2] = time
+        elif any(run[0] == cut for run in runs):
+            continue  # 이미 지나간 컷이 다시 읽히면 읽기 오류로 본다
+        else:
+            runs.append([cut, time, time])
+    return [tuple(run) for run in runs]
+
+
+def cuts_between(frames: Frames, reader: Reader, start: float, end: float, step: float = 0.5):
+    """발화가 걸친 컷 번호를 순서대로 모은다."""
+    samples, reasons = cut_samples(frames, reader, start, end, step)
+    return " / ".join(run[0] for run in cut_runs(samples)), reasons

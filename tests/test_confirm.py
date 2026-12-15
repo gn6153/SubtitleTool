@@ -79,9 +79,19 @@ def test_listen_strip_and_playback(monkeypatch):
         screen.toggle_listen()
         start, length = started[-1]
         assert start == row.start_seconds  # 앞뒤 여유 없이 그 구간만 듣는다
-        assert screen.buttons["▶ 구간 듣기"].cget("text") == "■ 정지"
+        assert screen.buttons["▶ 구간 듣기"].cget("text") == "❚❚ 일시정지"
         assert screen.strip_now.cget("text") == screen.format_seconds(start + 0.5)
+
+        screen.toggle_listen()  # 일시정지: 멈춘 자리의 타임코드가 남는다
+        assert screen.buttons["▶ 구간 듣기"].cget("text") == "▶ 이어 듣기"
+        assert screen.strip_now.cget("text") == screen.format_seconds(start + 0.5)
+        screen.toggle_listen()  # 이어 듣기: 멈춘 자리부터
+        assert started[-1][0] == start + 0.5 and len(started) == 2
+        assert screen.buttons["▶ 구간 듣기"].cget("text") == "❚❚ 일시정지"
+
         screen.toggle_listen()
+        screen.move(1)  # 다른 행으로 옮기면 듣던 것을 비운다
+        root.update()
         assert screen.buttons["▶ 구간 듣기"].cget("text") == "▶ 구간 듣기" and screen.strip_now.cget("text") == ""
     finally:
         root.destroy()
@@ -121,5 +131,47 @@ def test_subtitle_warning_confirm_and_error_blocked(tmp_path):
             assert first not in screen.confirmed  # 오류는 확인 완료로 넘기지 못한다
         else:
             assert first in screen.confirmed and screen.counts["확인 필요"] == len(pending) - 1
+    finally:
+        root.destroy()
+
+
+def test_typed_character_joins_choice_list():
+    root = tk.Tk()
+    try:
+        root.withdraw()
+        screen = draft_screen(root)
+        assert str(screen.character.cget("state")) == "normal"  # 선택만이 아니라 직접 쓸 수 있다
+        screen.character.set("새 인물")
+        screen._remember_character()
+        assert "새 인물" in screen.character.cget("values")
+        screen.commit()
+        screen.refresh()
+        assert "새 인물" in screen.character.cget("values")  # 행에 남았으니 행을 옮겨도 목록에 있다
+    finally:
+        root.destroy()
+
+
+def test_find_count_and_replace_all_notice(quiet_dialogs):
+    root = tk.Tk()
+    try:
+        root.withdraw()
+        screen = draft_screen(root)
+        assert screen.find_count.cget("text") == ""
+        screen.find_entry.insert(0, "zzz")
+        screen._update_find_count()
+        assert screen.find_count.cget("text") == "결과 없음"
+        screen.find_entry.delete(0, "end")
+        screen.find_entry.insert(0, "오늘")
+        total = len(screen.document.find("오늘", screen.scope.get()))
+        assert total
+        screen.find_step(1)
+        root.update()
+        assert screen.find_count.cget("text") == f"1 / {total}"  # 지금 보는 행이 몇 번째인지
+
+        screen.replace_entry.insert(0, "내일")
+        screen.replace_all()
+        assert any("모두 바꿨습니다" in str(a) for a in quiet_dialogs)  # 완료 창
+        assert not screen.document.find("오늘", screen.scope.get())
+        assert screen.find_count.cget("text") == "결과 없음"
     finally:
         root.destroy()

@@ -117,6 +117,16 @@ class DraftScreen(Analysis, StillView, EditorActions, DraftLayout):
         self._report(message)
 
     # --- 표와 편집 칸 --------------------------------------------------------
+    LEVELS = (("err", ("영상에서 못 찾음",)), ("warn", ("음성과 다름", "컷 번호 확인")),
+              ("info", ("시나리오에 없음", "소리만 있음")))
+
+    def level(self, row) -> str:
+        """사유에 맞는 행 색: 못 찾음=빨강, 다름·확인=호박, 시나리오에 없음·소리만=파랑."""
+        for tag, names in self.LEVELS:
+            if any(name in row.reason for name in names):
+                return tag
+        return "warn" if row.reason else ""
+
     def refresh(self, select: int | None = None):
         if not self.document:
             return
@@ -131,7 +141,7 @@ class DraftScreen(Analysis, StillView, EditorActions, DraftLayout):
                 continue
             done = bool(row.reason) and row.number in self.confirmed
             mark = "✓ 확인함" if done else f"● {row.reason}" if row.reason else ""
-            item = self.table.insert("", "end", tags=("done",) if done else (), values=(
+            item = self.table.insert("", "end", tags=("done",) if done else (self.level(row),), values=(
                 position, row.cut, row.time, row.character, row.text, mark))
             self.items[item] = (row.number,)
         self.set_counts(전체=len(rows), **{"확인 필요": sum(self.is_pending(r.number) for r in rows)})
@@ -165,7 +175,7 @@ class DraftScreen(Analysis, StillView, EditorActions, DraftLayout):
         self.current, self.loaded = number, values
         self._show_source(row)
         self._show_still()
-        self._update_strip()
+        self._after_fill()
 
     def _editor_values(self):
         return (self.cut.get().strip(), self.time_entry.get().strip(), self.character.get().strip(),

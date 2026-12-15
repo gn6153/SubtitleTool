@@ -11,6 +11,7 @@ from .. import media
 from . import dialogs, theme
 from .workspace import CONFIRM
 from ..core.document import free_name
+from ..core.speaker import normalize_character
 from ..draft.cuts import Frames
 
 XLSX = [("Excel", "*.xlsx")]
@@ -78,6 +79,9 @@ class EditorActions:
         self.video = None
         self.video_path: Path | None = None
         self.playback: media.Playback | None = None
+        self.paused: tuple[float, float] | None = None  # 일시정지한 (위치, 구간 끝)
+        self.head: float | None = None   # 듣기 막대에 표시할 위치(재생 중·일시정지·끝난 뒤)
+        self.play_row: int | None = None  # 듣고 있는 행
         self.strip_data: dict | None = None   # 듣기 막대에 그릴 구간 {lo, hi, bands, marks}
         self.confirmed: set[int] = set()      # 확인 완료를 누른 행(이번 작업 동안만 기억한다)
         self.current: int | None = None  # 편집 중인 행 번호
@@ -111,6 +115,10 @@ class EditorActions:
             self.shortcuts.append(sequence)
         top.bind("<Control-z>", self._undo_key)
         self.shortcuts.append("<Control-z>")
+        for event in ("<Return>", "<FocusOut>"):
+            self.character.bind(event, lambda e: self._remember_character(), add="+")
+        self.find_entry.bind("<KeyRelease>", lambda e: self._update_find_count(), add="+")
+        self.scope.bind("<<ComboboxSelected>>", lambda e: self._update_find_count(), add="+")
         self.strip.bind("<Button-1>", self._strip_click)
         self.strip.bind("<Configure>", lambda e: self._draw_strip())
 
@@ -172,6 +180,35 @@ class EditorActions:
         self.commit()
         self.table.selection_set(())
         self.refresh(select=number)
+
+    def _remember_character(self):
+        """칸에 직접 쓴 새 이름을 바로 선택 목록에 넣는다. 행을 옮긴 뒤에는 행에 남은 이름으로 목록이 만들어진다."""
+        name = normalize_character(self.character.get().strip())
+        names = list(self.character.cget("values"))
+        if name and name not in names:
+            self.character.configure(values=sorted([*names, name]))
+
+    def _update_find_count(self):
+        """찾는 말이 있는 행의 수와, 지금 보는 행이 그중 몇 번째인지 표시한다."""
+        query = self.find_entry.get() if self.document else ""
+        if not query:
+            self.find_count.configure(text="", foreground=theme.text)
+            return
+        found = self.document.find(query, self.scope.get())
+        if not found:
+            self.find_count.configure(text="결과 없음", foreground=theme.amber)
+        elif self.current in found:
+            self.find_count.configure(text=f"{found.index(self.current) + 1} / {len(found)}", foreground=theme.focus)
+        else:
+            self.find_count.configure(text=f"{len(found)}개 행", foreground=theme.text)
+
+    def _after_fill(self):
+        """행을 채운 뒤 듣기 막대와 찾기 개수를 새로 그린다. 다른 행으로 옮기면 듣던 것을 멈춘다."""
+        if self.play_row is not None and self.play_row != self.current:
+            self._stop()
+            self.play_row = None
+        self._update_strip()
+        self._update_find_count()
 
     # --- 확인 ---------------------------------------------------------------
     def is_pending(self, number: int) -> bool:
@@ -273,6 +310,7 @@ class EditorActions:
             self.refresh()
         found = self.document.find(self.find_entry.get(), self.scope.get())
         if not found:
+            self._update_find_count()
             self.say("찾는 말이 없습니다.")
             return
         order = [r.number for r in self.document.rows]
@@ -285,7 +323,7 @@ class EditorActions:
         self.show.set("전체")
         self.table.selection_set(())
         self.refresh(select=number)
-        self.say(f"{found.index(number) + 1} / {len(found)}")
+        self.say(f"{found.index(number) + 1} / {len(found)}번째 행에서 찾았습니다.")
 
     def replace_one(self):
         query = self.find_entry.get()
@@ -305,10 +343,19 @@ class EditorActions:
         if not self.document or not self.find_entry.get():
             return
         self.commit()
-        count = self.document.replace_text(self.find_entry.get(), self.replace_entry.get(), self.scope.get())
+        query, value, scope = self.find_entry.get(), self.replace_entry.get(), self.scope.get()
+        rows = len(self.document.find(query, scope))
+        count = self.document.replace_text(query, value, scope)
         number, self.current = self.current, None
         self.refresh(select=number)
-        self.say(f"{count}곳을 바꿨습니다." if count else "찾는 말이 없습니다.")
+        if count:
+            self.say(f"{count}곳을 바꿨습니다.")
+            messagebox.showinfo("모두 바꿨습니다",
+                                f"‘{query}’을(를) ‘{value}’(으)로 {count}곳 바꿨습니다. ({rows}개 행)\n"
+                                "되돌리기로 한 번에 취소할 수 있습니다.", parent=self)
+        else:
+            self.say("찾는 말이 없습니다.")
+            messagebox.showinfo("바꿀 말이 없습니다", f"‘{query}’을(를) 찾지 못해 바꾼 곳이 없습니다.", parent=self)
 
     # --- 듣기 ---------------------------------------------------------------
     def listen_range(self, number: int) -> tuple[float, float] | None:
@@ -331,8 +378,17 @@ class EditorActions:
         self._draw_strip()
 
     def toggle_listen(self):
+        """듣기 단추 하나로: 듣기 → 일시정지 → 이어 듣기. 멈춘 자리의 타임코드는 계속 보인다."""
         if self.playback and self.playback.running:
-            self._stop()
+            self._pause()
+            return
+        if self.paused:
+            start, end = self.paused
+            self.paused = None
+            if end - start < 0.3:  # 끝에서 멈췄으면 처음부터 다시 듣는다
+                found = self.listen_range(self.current) if self.current is not None else None
+                start, end = found if found else (start, end)
+            self._play(start, end)
             return
         found = self.listen_range(self.current) if self.current is not None else None
         if not found:
@@ -340,11 +396,23 @@ class EditorActions:
             return
         self._play(*found)
 
+    def _pause(self):
+        playback = self.playback
+        position = playback.position if playback.position is not None else playback.start
+        end = playback.start + playback.length
+        playback.stop()
+        self.playback = None
+        self.paused, self.head = (position, end), position
+        self.buttons["▶ 구간 듣기"].configure(text="▶ 이어 듣기")
+        self.strip_now.configure(text=self.format_seconds(position))
+        self._draw_strip()
+
     def _stop(self):
+        """듣기를 끝내고 표시를 비운다. 행을 옮기거나 저장·확인할 때 쓴다."""
         playback = getattr(self, "playback", None)
         if playback:
             playback.stop()
-        self.playback = None
+        self.playback, self.paused, self.head = None, None, None
         if hasattr(self, "buttons") and "▶ 구간 듣기" in self.buttons:
             self.buttons["▶ 구간 듣기"].configure(text="▶ 구간 듣기")
             self.strip_now.configure(text="")
@@ -361,22 +429,26 @@ class EditorActions:
         except RuntimeError as error:
             self.say(str(error))
             return
-        self.buttons["▶ 구간 듣기"].configure(text="■ 정지")
+        self.play_row = self.current
+        self.buttons["▶ 구간 듣기"].configure(text="❚❚ 일시정지")
         self._play_tick()
 
     def _play_tick(self):
         playback = self.playback
         if not playback:
             return
-        if not playback.running:
-            self._stop()
-            return
         position = playback.position if playback.position is not None else playback.start
+        self.head = position
         self.strip_now.configure(text=self.format_seconds(position))
-        self._draw_strip(position)
-        self._later(80, self._play_tick)
+        if not playback.running:  # 끝까지 들었다: 마지막 위치를 남겨 둔다
+            self.playback = None
+            self.buttons["▶ 구간 듣기"].configure(text="▶ 구간 듣기")
+        self._draw_strip()
+        if self.playback:
+            self._later(80, self._play_tick)
 
     def _draw_strip(self, position: float | None = None):
+        position = self.head if position is None else position
         bar = self.strip
         bar.delete("all")
         data = self.strip_data

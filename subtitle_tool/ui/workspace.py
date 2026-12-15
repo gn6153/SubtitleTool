@@ -101,6 +101,9 @@ class Workspace(ttk.Frame):
         scope = self.scope = ttk.Combobox(bar, width=8, values=("전체 열", "캐릭터", "대사"), state="readonly")
         scope.set("전체 열")
         scope.pack(side="left", padx=6)
+        # 찾는 말이 몇 행에 있고 지금 몇 번째 행을 보고 있는지 알려 준다.
+        self.find_count = ttk.Label(bar, text="", width=9, anchor="center")
+        self.find_count.pack(side="left", padx=(0, 4))
         for label in ("▲", "▼"):
             self.button(bar, label).pack(side="left", padx=(0, 4))
         ttk.Label(bar, text="바꾸기").pack(side="left", padx=(10, 6))
@@ -121,7 +124,10 @@ class Workspace(ttk.Frame):
             self.table.column(name, width=width, stretch=stretch, anchor="w")
         scroll = ttk.Scrollbar(frame, orient="vertical", command=self.table.yview)
         self.table.configure(yscrollcommand=scroll.set)
+        # 두 화면이 같은 색을 쓴다: 오류=빨강, 경고=호박, 참고=파랑. 색만으로 알리지 않도록 사유 글자도 함께 보인다.
         self.table.tag_configure("err", background=theme.err_bg)
+        self.table.tag_configure("warn", background=theme.warn_bg)
+        self.table.tag_configure("info", background=theme.info_bg)
         self.table.tag_configure("done", foreground=theme.text_mute)
         self.table.grid(row=0, column=0, sticky="nsew")
         scroll.grid(row=0, column=1, sticky="ns")
@@ -254,7 +260,7 @@ class ReviewLayout(Workspace):
         self.text.configure(height=2, wrap="word")
         self.text.pack(fill="x")
         self.build_below_text(body)
-        ttk.Label(body, style="Meta.TLabel", justify="left", wraplength=self.still_size[0],
+        ttk.Label(body, style="Notice.TLabel", justify="left", wraplength=self.still_size[0],
                   text="행 추가: 타임코드는 선택 행의 끝 시각으로 들어갑니다. 같은 시각이 필요하면 직접 고치세요."
                   ).pack(anchor="w", pady=(8, 0))
         buttons(("커서 위치에서 나누기", "아래 행과 합치기"), pady=(6, 0))
@@ -387,7 +393,7 @@ class SubtitleLayout(ReviewLayout):
     def build_fields(self, panel):
         fields = ttk.Frame(panel, style="Card.TFrame")
         fields.pack(fill="x", pady=(8, 0))
-        for column, label in enumerate(("타임코드", "캐릭터")):
+        for column, label in enumerate(("타임코드", "캐릭터 (입력 가능)")):
             fields.columnconfigure(column, weight=1)
             ttk.Label(fields, text=label, style="Meta.TLabel").grid(row=0, column=column, sticky="w")
         self.time_entry = ttk.Entry(fields, width=12)
@@ -438,7 +444,7 @@ class DraftScreen(ReviewLayout):
         fields.pack(fill="x", pady=(10, 0))
         widgets = []
         for column, (label, size, values) in enumerate(
-                (("컷", 12, None), ("타임코드", 12, None), ("캐릭터", 14, ()))):
+                (("컷", 12, None), ("타임코드", 12, None), ("캐릭터 (입력 가능)", 14, ()))):
             fields.columnconfigure(column, weight=1)
             ttk.Label(fields, text=label, style="Meta.TLabel").grid(row=0, column=column, sticky="w")
             widget = ttk.Entry(fields, width=size) if values is None else ttk.Combobox(fields, width=size)
