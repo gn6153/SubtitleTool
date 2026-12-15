@@ -3,13 +3,69 @@
 화면은 document, items{표 항목: (행 번호, ...)}, current, loaded, fields와
 refresh(select), _fill(number), _editor_values()를 갖는다.
 """
+import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
 from .. import media
 from ..core.document import free_name
+from ..draft.cuts import Frames
 
 XLSX = [("Excel", "*.xlsx")]
+
+
+class StillView:
+    """선택한 행의 시각에 해당하는 영상 화면을 보여 준다. still_time(번호)를 화면이 정한다.
+
+    화면은 still, still_size, _later(지연 실행), current를 갖는다.
+    """
+
+    def _init_still(self):
+        self.frames = None
+        self.photo = None
+
+    def open_frames(self, path: Path) -> None:
+        frames = Frames(path)
+        self.close_frames()
+        self.frames = frames
+
+    def close_frames(self) -> None:
+        if getattr(self, "frames", None):
+            self.frames.close()
+            self.frames = None
+
+    def destroy(self):
+        self.close_frames()
+        super().destroy()
+
+    def _show_still(self):
+        """빠르게 행을 넘길 때는 마지막 행의 화면만 읽는다."""
+        if not self.frames or self.current is None:
+            return
+        number = self.current
+
+        def draw():
+            if number != self.current or not self.frames:
+                return
+            seconds = self.still_time(number)
+            self.still.delete("all")
+            self.photo = None
+            if seconds is None:
+                return
+            try:
+                frame = self.frames.at(seconds)
+                box = self.still_size
+                scale = min(box[0] / frame.width, box[1] / frame.height)
+                width, height = int(frame.width * scale), int(frame.height * scale)
+                pixels = frame.reformat(width=width, height=height, format="rgb24").to_ndarray()
+                self.photo = tk.PhotoImage(master=self, data=b"P6 %d %d 255\n" % (width, height) + pixels.tobytes(),
+                                           format="ppm")
+            except Exception:  # 영상 끝을 넘는 시각 등은 빈 화면으로 둔다
+                self.photo = None
+            if self.photo:
+                self.still.create_image(self.still_size[0] // 2, self.still_size[1] // 2, image=self.photo)
+
+        self._later(150, draw)
 
 
 class EditorActions:

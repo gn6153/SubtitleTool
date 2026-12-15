@@ -69,7 +69,8 @@ def load_audio(video):
     return decode_audio(str(video), sampling_rate=16000)
 
 
-def transcribe(audio, progress=lambda fraction: None) -> list[Utterance]:
+def transcribe_words(audio, progress=lambda fraction: None) -> list[tuple]:
+    """(시작, 끝, 낱말, 확률) 목록."""
     import ctranslate2
     from faster_whisper import WhisperModel
 
@@ -85,7 +86,11 @@ def transcribe(audio, progress=lambda fraction: None) -> list[Utterance]:
         if (segment.no_speech_prob > 0.6 and segment.avg_logprob < -1) or _HALLUCINATIONS.search(segment.text):
             continue
         words.extend((w.start, w.end, w.word, w.probability) for w in (segment.words or []))
-    return utterances(words)
+    return words
+
+
+def transcribe(audio, progress=lambda fraction: None) -> list[Utterance]:
+    return utterances(transcribe_words(audio, progress))
 
 
 def unheard_sounds(audio, spoken: list[Utterance], minimum: float = 0.6) -> list[tuple[float, float]]:

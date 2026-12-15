@@ -24,6 +24,7 @@ secondary_hover = "#263241"
 focus = "#5fd3ee"
 row_selected = "#23466b"
 warn_bg, err_bg = "#2d2112", "#331519"
+amber = "#e8b04a"
 
 window = (1400, 860)
 minimum_window = (1280, 720)
@@ -102,11 +103,16 @@ def install(root: tk.Tk) -> None:
     style.configure("TButton", padding=(9, padding), borderwidth=2, relief="flat", width=0)
     for name, base, active, pressed in (
             ("TButton", surface_pick, secondary_hover, surface_hover),
-            ("Primary.TButton", primary, primary_hover, primary_pressed)):
+            ("Primary.TButton", primary, primary_hover, primary_pressed),
+            ("Accent.TButton", surface_pick, secondary_hover, surface_hover)):
         style.configure(name, background=base, foreground=text, bordercolor=ctl_border)
         style.map(name, background=[("disabled", surface_hover), ("pressed", pressed), ("active", active)],
                   foreground=[("disabled", text_mute)], bordercolor=[("focus", focus)])
     style.configure("Primary.TButton", font="font_bold", padding=(18, padding + 1))
+    style.configure("Accent.TButton", foreground=focus, bordercolor=focus)
+    style.map("Accent.TButton", foreground=[("disabled", text_mute)], bordercolor=[("disabled", ctl_border)])
+    style.configure("Inset.TFrame", background=surface_inset)
+    style.configure("Inset.TLabel", background=surface_inset)
     style.configure("Start.TButton", font="font_heading", padding=(16, 18))
     style.configure("Start.Primary.TButton", font="font_heading", padding=(16, 18))
 

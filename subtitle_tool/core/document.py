@@ -70,6 +70,19 @@ class Document:
         self.rows[index] = changed
         return True
 
+    def set_times(self, times: dict[int, str]) -> int:
+        """여러 행의 타임코드를 한 번에 바꾼다. 되돌리기 한 번으로 복원된다."""
+        targets = {n: t for n, t in times.items() if n in {r.number for r in self.rows}}
+        if not any(self.row(n).time != t for n, t in targets.items()):
+            return 0
+        self._remember()
+        count = 0
+        for index, row in enumerate(self.rows):
+            if row.number in targets and row.time != targets[row.number]:
+                self.rows[index] = replace(row, time=targets[row.number])
+                count += 1
+        return count
+
     def _next_number(self) -> int:
         self._new -= 1
         return self._new

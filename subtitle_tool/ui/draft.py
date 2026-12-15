@@ -1,8 +1,5 @@
 """1차 대본 만들기 화면의 동작."""
-import multiprocessing
-import queue
 import re
-import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -11,12 +8,11 @@ from .. import media
 from ..core.document import format_like
 from ..core.speaker import normalize_character
 from ..draft import pipeline
-from ..draft.cuts import Frames
 from ..draft.document import DraftDocument, load_xlsx
 from ..draft.scenario import Line
 from . import theme
-from .editor import XLSX, EditorActions
-from .workspace import STAGES
+from .analysis import Analysis
+from .editor import XLSX, EditorActions, StillView
 from .workspace import DraftScreen as DraftLayout
 
 # 단계가 차지하는 전체 진행률 구간. 11분 영상에서 잰 시간 비율을 따른다.
@@ -36,18 +32,17 @@ def stage_of(message: str) -> tuple[int, float]:
     return 0, share
 
 
-class DraftScreen(EditorActions, DraftLayout):
+class DraftScreen(Analysis, StillView, EditorActions, DraftLayout):
     fields = ("cut", "time", "character", "text")
+    ranges = RANGES
+    stage_of = staticmethod(stage_of)
 
     def __init__(self, master):
         super().__init__(master)
         self._init_editor()
+        self._init_analysis()
+        self._init_still()
         self.scenario_path: Path | None = None
-        self.process = None
-        self.queue = None
-        self.frames = None
-        self.photo = None
-        self.pending: list[str] = []  # after 예약
         self._connect_editor({
             "영상 선택": self.choose_video, "시나리오 선택": self.choose_scenario, "분석 시작": self.start,
             "취소": self.cancel, "XLSX 저장": self.save_xlsx, "XLSX 다시 불러오기": self.reload,
@@ -55,23 +50,10 @@ class DraftScreen(EditorActions, DraftLayout):
             "음성 넣기": self.insert_heard,
         })
         self.show.trace_add("write", lambda *_: self.refresh())
-        self.started = 0.0
         self.say("영상과 시나리오를 선택하고 분석을 시작하세요.")
 
-    def destroy(self):
-        self._kill()
-        for job in self.pending:
-            self.after_cancel(job)
-        if self.frames:
-            self.frames.close()
-        super().destroy()
-
-    def can_leave(self) -> bool:
-        if self.process:
-            if not messagebox.askyesno("분석 중", "분석을 취소하고 나갈까요?", parent=self):
-                return False
-            self.cancel()
-        return super().can_leave()
+    def still_time(self, number: int):
+        return self.document.row(number).start_seconds + 0.04
 
     # --- 입력 ---------------------------------------------------------------
     def choose_video(self):
@@ -83,13 +65,11 @@ class DraftScreen(EditorActions, DraftLayout):
     def load_video(self, path: Path):
         try:
             video = media.probe(path)
-            frames = Frames(path)
+            self.open_frames(path)
         except Exception as error:
             messagebox.showerror("영상을 읽을 수 없습니다", str(error), parent=self)
             return
-        if self.frames:
-            self.frames.close()
-        self.video, self.video_path, self.frames = video, path, frames
+        self.video, self.video_path = video, path
         self.video_info.configure(text=f"{path.name}  ·  {video.describe()}")
         self._show_still()
 
@@ -108,90 +88,10 @@ class DraftScreen(EditorActions, DraftLayout):
             return
         if not EditorActions.can_leave(self):
             return
-        context = multiprocessing.get_context("spawn")
-        self.queue = context.Queue()
-        self.process = context.Process(
-            target=pipeline.worker, args=(str(self.video_path), str(self.scenario_path), self.queue), daemon=True)
-        self.process.start()
-        self.started = time.monotonic()
-        self.show_progress(True)
-        self._report("음성 읽는 중")
-        self._later(200, self._poll)
+        self.run_in_process(pipeline.worker, (str(self.video_path), str(self.scenario_path)), "음성 읽는 중")
 
-    def _later(self, delay, action):
-        def run():
-            self.pending.remove(job)
-            action()
-
-        job = self.after(delay, run)
-        self.pending.append(job)
-
-    def _report(self, message: str):
-        self.say(message)
-        if not self.process:
-            return
-        stage, share = stage_of(message)
-        low, high = RANGES[stage]
-        percent = low + (high - low) * share
-        self.progress.configure(value=percent)
-        self.percent.configure(text=f"{percent:.0f}%")
-        for index, (mark, label, state) in enumerate(self.stage_labels):
-            done, now = index < stage, index == stage
-            mark.configure(text="✓" if done else "●" if now else "○")
-            label.configure(style="TLabel" if now else "Meta.TLabel")
-            state.configure(text="끝" if done else f"{share:.0%}" if now and share else "진행" if now else "대기")
-        self._tick()
-
-    def _tick(self):
-        """지난 시간과, 어느 정도 진행된 뒤에는 남은 시간을 보여 준다."""
-        elapsed = int(time.monotonic() - self.started)
-        percent = float(self.progress.cget("value"))
-        parts = [f"{elapsed // 60}분 {elapsed % 60:02}초 지남"]
-        if percent >= 10:
-            left = elapsed * (100 - percent) / percent
-            parts.insert(0, f"약 {round(left / 60)}분 남음" if left >= 60 else "1분 안에 끝남")
-        self.progress_info.configure(text="  ·  ".join(parts))
-
-    def _poll(self):
-        if not self.process:
-            return
-        self._tick()
-        alive = self.process.is_alive()  # 큐를 비우기 전에 확인해야 마지막 결과를 놓치지 않는다
-        try:
-            while True:
-                kind, value = self.queue.get(timeout=0.5) if not alive else self.queue.get_nowait()
-                if kind == "progress":
-                    self._report(value)
-                    continue
-                self._kill()
-                if kind == "done":
-                    self.show_draft(value)
-                else:
-                    self._report("분석하지 못했습니다.")
-                    messagebox.showerror("분석하지 못했습니다", value, parent=self)
-                return
-        except queue.Empty:
-            pass
-        if not alive:
-            self._kill()
-            self._report("분석이 중간에 끝났습니다. 메모리가 부족하지 않은지 확인하고 다시 시도하세요.")
-            return
-        self._later(200, self._poll)
-
-    def _kill(self):
-        if self.process:
-            if self.process.is_alive():
-                self.process.join(timeout=1)
-            if self.process.is_alive():
-                self.process.terminate()
-            self.process = None
-            self.show_progress(False)
-
-    def cancel(self):
-        if self.process:
-            self.process.terminate()
-            self._kill()
-            self._report("분석을 취소했습니다.")
+    def finished(self, draft):
+        self.show_draft(draft)
 
     def show_draft(self, draft):
         self.document, self.current = DraftDocument(draft), None
@@ -348,33 +248,7 @@ class DraftScreen(EditorActions, DraftLayout):
         window.grab_set()
         name.focus_set()
 
-    # --- 정지 화면과 듣기 ----------------------------------------------------
-    def _show_still(self):
-        """빠르게 행을 넘길 때는 마지막 행의 화면만 읽는다."""
-        if not self.frames or not self.document or self.current is None:
-            return
-        number = self.current
-
-        def draw():
-            if number != self.current:
-                return
-            row = self.document.row(number)
-            try:
-                frame = self.frames.at(row.start_seconds + 0.04)
-                box = self.still_size
-                scale = min(box[0] / frame.width, box[1] / frame.height)
-                width, height = int(frame.width * scale), int(frame.height * scale)
-                pixels = frame.reformat(width=width, height=height, format="rgb24").to_ndarray()
-                self.photo = tk.PhotoImage(master=self, data=b"P6 %d %d 255\n" % (width, height) + pixels.tobytes(),
-                                           format="ppm")
-            except Exception:  # 영상 끝을 넘는 시각 등은 빈 화면으로 둔다
-                self.photo = None
-            self.still.delete("all")
-            if self.photo:
-                self.still.create_image(self.still_size[0] // 2, self.still_size[1] // 2, image=self.photo)
-
-        self._later(150, draw)
-
+    # --- 듣기 ---------------------------------------------------------------
     def listen(self):
         if self.current is None:
             self.say("행을 선택하세요.")
