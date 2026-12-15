@@ -83,7 +83,7 @@ class EditorActions:
         self.head: float | None = None   # 듣기 막대에 표시할 위치(재생 중·일시정지·끝난 뒤)
         self.play_row: int | None = None  # 듣고 있는 행
         self.strip_data: dict | None = None   # 듣기 막대에 그릴 구간 {lo, hi, bands, marks}
-        self.confirmed: set[int] = set()      # 확인 완료를 누른 행(이번 작업 동안만 기억한다)
+        self.confirmed: set[int] = set()      # 확인 완료를 누른 행(XLSX에 저장하고, 다시 열면 이어 받는다)
         self.current: int | None = None  # 편집 중인 행 번호
         self.loaded = ("",) * len(self.fields)  # 편집 칸에 채운 값
         self.items: dict[str, tuple] = {}
@@ -239,6 +239,7 @@ class EditorActions:
             if not self.can_confirm(number):
                 return
             self.confirmed.add(number)
+            self.document.dirty = True  # 확인함도 저장할 내용이다
         self.resolved(number)
 
     def resolved(self, number: int):

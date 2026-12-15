@@ -163,6 +163,7 @@ class SubtitleScreen(Analysis, StillView, EditorActions, SubtitleLayout):
             messagebox.showerror("대본을 열 수 없습니다", str(error), parent=self)
             return
         self.document, self.current = document, None
+        self.confirmed = document.confirmed_numbers()  # 이전에 저장해 둔 '확인함'을 이어 받는다
         if new_file:
             text = "".join(r.text for r in document.rows)
             hangul = sum("가" <= c <= "힣" for c in text)
@@ -512,7 +513,7 @@ class SubtitleScreen(Analysis, StillView, EditorActions, SubtitleLayout):
 
     def write_xlsx(self, path: Path):
         try:
-            self.document.save_xlsx(path)
+            self.document.save_xlsx(path, self.confirmed)
         except OSError as error:
             messagebox.showerror("저장할 수 없습니다", str(error), parent=self)
             return

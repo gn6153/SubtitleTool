@@ -39,6 +39,7 @@ class Document:
         self.mapping = mapping
         self.rows = read_rows(path, mapping)
         self.original_numbers = [r.number for r in self.rows]
+        self.confirmed_keys = read_confirmed(path)
         self.history: list[list[Row]] = []
         self.dirty = False
         self._new = 0
@@ -163,8 +164,13 @@ class Document:
         return count
 
     # --- 저장 --------------------------------------------------------------
-    def save_xlsx(self, path) -> None:
-        """새 파일로 저장한다. 행이 그대로면 원본 서식을 유지하고, 늘거나 줄면 값만 옮긴다."""
+    def confirmed_numbers(self) -> set[int]:
+        """파일에 기록된 '확인함' 행 중 지금도 그대로 있는 행의 번호."""
+        return {r.number for r in self.rows if row_key(r) in self.confirmed_keys}
+
+    def save_xlsx(self, path, confirmed=()) -> None:
+        """새 파일로 저장한다. 행이 그대로면 원본 서식을 유지하고, 늘거나 줄면 값만 옮긴다.
+        confirmed: 확인 완료한 행 번호. '확인함' 시트에 남겨 다음에 이어서 쓸 수 있다."""
         target = Path(path)
         if target.exists():
             raise FileExistsError(f"이미 있는 파일입니다: {target.name}")
@@ -185,6 +191,7 @@ class Document:
                     cell = sheet.cell(number, column)
                     if type(cell).__name__ != "MergedCell":
                         cell.value = value
+            self._write_confirmed(book, confirmed)
             book.save(target)
             return
 
@@ -217,7 +224,40 @@ class Document:
                 append_new(number)
         for letter, dimension in sheet.column_dimensions.items():
             result.column_dimensions[letter].width = dimension.width
+        self._write_confirmed(output, confirmed)
         output.save(target)
+
+    def _write_confirmed(self, book, confirmed) -> None:
+        if CONFIRMED_SHEET in book.sheetnames:
+            del book[CONFIRMED_SHEET]
+        keys = [row_key(r) for r in self.rows if r.number in set(confirmed)]
+        if keys:
+            page = book.create_sheet(CONFIRMED_SHEET)
+            page.append(["타임코드", "인물", "대사", "(확인 완료한 행입니다. 지우면 다시 확인 필요로 돌아갑니다)"])
+            for key in keys:
+                page.append(list(key))
+            for column, width in zip("ABC", (16, 16, 60)):
+                page.column_dimensions[column].width = width
+
+
+CONFIRMED_SHEET = "확인함"
+
+
+def row_key(row) -> tuple[str, str, str]:
+    """행을 알아보는 값. 행 위치가 바뀌어도 시각·인물·대사가 같으면 같은 행이다."""
+    return tuple("" if v is None else str(v).strip() for v in (row.time, row.character, row.text))
+
+
+def read_confirmed(path) -> set:
+    book = openpyxl.load_workbook(path, read_only=True)
+    try:
+        if CONFIRMED_SHEET not in book.sheetnames:
+            return set()
+        return {tuple("" if v is None else str(v).strip() for v in (list(values) + [None] * 3)[:3])
+                for values in book[CONFIRMED_SHEET].iter_rows(min_row=2, values_only=True)
+                if any(values[:3])}
+    finally:
+        book.close()
 
 
 def free_name(path: Path) -> Path:

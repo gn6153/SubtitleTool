@@ -175,3 +175,33 @@ def test_find_count_and_replace_all_notice(quiet_dialogs):
         assert screen.find_count.cget("text") == "결과 없음"
     finally:
         root.destroy()
+
+
+def test_draft_confirmed_rows_survive_save_and_reload(tmp_path):
+    from subtitle_tool.draft.document import DraftDocument, DraftRow, load_xlsx
+    from subtitle_tool.draft.pipeline import Draft
+
+    rows = [DraftRow(1, "00:00:01:00", "가", "첫째", start_seconds=1, end_seconds=2, reason="음성과 다름"),
+            DraftRow(2, "00:00:03:00", "나", "둘째", start_seconds=3, end_seconds=4, reason="음성과 다름")]
+    document = DraftDocument(Draft("S1", "1화", "제목", "24", rows))
+    document.save_xlsx(tmp_path / "a.xlsx", confirmed={1})
+    loaded = load_xlsx(tmp_path / "a.xlsx")
+    assert [r.text for r in loaded.rows if r.number in loaded.confirmed_numbers] == ["첫째"]
+
+
+def test_subtitle_confirmed_rows_survive_save_and_reload(tmp_path):
+    import openpyxl
+    from subtitle_tool.core.document import Document
+
+    book = openpyxl.Workbook()
+    sheet = book.active
+    for values in (["title"], ["info"], ["Cut No.", None, "Character", "Dialogue"],
+                   ["0010", "00:00:01:00", "Hero", "First line."], ["0020", "00:00:03:00", "Device", "Second line."]):
+        sheet.append(values)
+    book.save(tmp_path / "s.xlsx")
+    document = Document(tmp_path / "s.xlsx")
+    assert document.confirmed_numbers() == set() and len(document.rows) == 2
+    target = tmp_path / "s_수정.xlsx"
+    document.save_xlsx(target, confirmed={document.rows[1].number})
+    again = Document(target)
+    assert [r.text for r in again.rows if r.number in again.confirmed_numbers()] == ["Second line."]

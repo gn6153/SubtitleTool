@@ -287,7 +287,7 @@ class DraftScreen(Analysis, StillView, EditorActions, DraftLayout):
 
     def write_xlsx(self, path: Path):
         try:
-            self.document.save_xlsx(path)
+            self.document.save_xlsx(path, self.confirmed)
         except OSError as error:
             messagebox.showerror("저장할 수 없습니다", str(error), parent=self)
             return
@@ -310,7 +310,7 @@ class DraftScreen(Analysis, StillView, EditorActions, DraftLayout):
             messagebox.showerror("대본을 열 수 없습니다", str(error), parent=self)
             return
         self.document, self.current = document, None
-        self.confirmed = set()
+        self.confirmed = set(document.confirmed_numbers)  # 이전에 저장해 둔 '확인함'을 이어 받는다
         self.table.selection_set(())
         self.refresh()
         self.say(f"{path.name} · {len(document.rows)}행을 읽었습니다.")
