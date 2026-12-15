@@ -64,3 +64,9 @@ python tools/build_windows.py
 `dist/SubtitleTool-<버전>.zip`이 만들어진다. 받는 사람은 압축을 풀고 `SubtitleTool.exe`를 실행한다([설치안내.txt](설치안내.txt)). Python은 필요 없다. 버전은 `subtitle_tool/__init__.py`에서 올린다.
 
 테스트 자료는 `data/for_test/`에 둔다. 저장소에는 올리지 않는다.
+
+## 저작권과 사용 범위
+
+포트폴리오로 공개한 저장소다. 소스 코드를 볼 수는 있지만, 저작권자의 허락 없이 사용·복제·수정·배포할 수 없다(별도 라이선스 파일 없음).
+
+도구가 쓰는 외부 구성 요소는 각자의 라이선스를 따른다. 음성 인식은 faster-whisper와 OpenAI Whisper 모델(MIT), 영상 정보와 재생은 FFmpeg(LGPL, 별도 프로그램으로 배포본에만 동봉)를 쓴다. 저장소에는 모델과 FFmpeg를 올리지 않는다.
