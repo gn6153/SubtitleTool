@@ -1,4 +1,6 @@
+import ctypes
 import tkinter as tk
+from pathlib import Path
 from tkinter import ttk
 
 from . import theme
@@ -9,6 +11,21 @@ SCREENS = (
     (DraftScreen, "영상 + 시나리오 → 검수용 XLSX"),
     (SubtitleScreen, "최종 영상 + 검수한 대본 → SRT"),
 )
+
+
+ICON = Path(__file__).with_name("icon.ico")
+
+
+def set_icon(root: tk.Tk) -> None:
+    """창과 작업표시줄에 앱 아이콘을 쓴다. ID를 주지 않으면 작업표시줄에서 Python으로 묶인다."""
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SubtitleTool")
+    except (AttributeError, OSError):
+        pass
+    try:
+        root.iconbitmap(default=str(ICON))
+    except tk.TclError:
+        pass  # 아이콘이 없어도 실행은 한다
 
 
 class App:
@@ -66,6 +83,7 @@ class App:
 def create() -> App:
     theme.enable_dpi_awareness()
     root = tk.Tk()
+    set_icon(root)
     app = App(root)
     width = min(theme.window[0], root.winfo_screenwidth())
     height = min(theme.window[1], root.winfo_screenheight() - 80)

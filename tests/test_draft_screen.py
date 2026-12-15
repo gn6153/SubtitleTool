@@ -24,8 +24,11 @@ def test_edit_assign_and_reload(tmp_path):
         assert len(screen.table.get_children()) == count and screen.current == 1
 
         screen.text.delete("1.0", "end")
-        screen.insert_source()
+        assert screen.scenario_text.cget("text").startswith("첫날이라")
+        screen.insert_heard()
         assert screen.document.row(1).text.endswith("산책이나 할까")
+        screen.insert_scenario()
+        assert screen.document.row(1).text.endswith("산책이나 할까.")
         screen.move(1)
         root.update()
         assert screen.current == 2

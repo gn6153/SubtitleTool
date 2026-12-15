@@ -13,6 +13,7 @@ from ..core.speaker import normalize_character
 from ..draft import pipeline
 from ..draft.cuts import Frames
 from ..draft.document import DraftDocument, load_xlsx
+from ..draft.scenario import Line
 from . import theme
 from .editor import XLSX, EditorActions
 from .workspace import STAGES
@@ -50,7 +51,8 @@ class DraftScreen(EditorActions, DraftLayout):
         self._connect_editor({
             "영상 선택": self.choose_video, "시나리오 선택": self.choose_scenario, "분석 시작": self.start,
             "취소": self.cancel, "XLSX 저장": self.save_xlsx, "XLSX 다시 불러오기": self.reload,
-            "선택 행에 캐릭터 지정": self.ask_character, "↓ 본문에 넣기": self.insert_source,
+            "선택 행에 캐릭터 지정": self.ask_character, "시나리오 넣기": self.insert_scenario,
+            "음성 넣기": self.insert_heard,
         })
         self.show.trace_add("write", lambda *_: self.refresh())
         self.started = 0.0
@@ -256,23 +258,36 @@ class DraftScreen(EditorActions, DraftLayout):
                 self.text.get("1.0", "end-1c").strip())
 
     def _show_source(self, row):
-        """본문은 시나리오 대사다. 영상에서 들린 말을 참고로 보여 주고 바꿔 넣을 수 있게 한다."""
-        label = "—"
-        if row and row.heard:
-            label = row.heard
-        elif row:
-            label = "영상에서 찾지 못한 대사" if row.sources else "인식한 말 없음"
-        self.source_text.configure(text=label)
+        """본문에 넣을 수 있는 두 출처를 따로 보여 준다."""
+        scenario = self.scenario_of(row) if row else ""
+        if row and row.sources:
+            self.scenario_text.configure(text=scenario)
+        else:
+            self.scenario_text.configure(text="시나리오에 없는 말" if row else "—")
+        self.heard_text.configure(text=row.heard if row and row.heard else "인식한 말 없음" if row else "—")
+        for key, value in (("시나리오 넣기", scenario), ("음성 넣기", row.heard if row else "")):
+            self.buttons[key].state(["!disabled" if value else "disabled"])
 
-    def insert_source(self):
-        row = self.document.row(self.current) if self.current is not None else None
-        if not row or not row.heard:
-            self.say("넣을 음성 인식 결과가 없습니다.")
+    def scenario_of(self, row) -> str:
+        """지시문을 뺀 시나리오 대사."""
+        return " ".join(Line(s.paragraph, s.speaker, s.text).spoken for s in row.sources)
+
+    def _insert(self, value: str):
+        if not value:
+            self.say("넣을 내용이 없습니다.")
             return
         self.text.delete("1.0", "end")
-        self.text.insert("1.0", row.heard)
+        self.text.insert("1.0", value)
         if self.commit():
             self.refresh()
+
+    def insert_scenario(self):
+        if self.current is not None:
+            self._insert(self.scenario_of(self.document.row(self.current)))
+
+    def insert_heard(self):
+        if self.current is not None:
+            self._insert(self.document.row(self.current).heard)
 
     def split_row(self):
         position = len(self.text.get("1.0", "insert").lstrip())

@@ -47,11 +47,13 @@ def main() -> None:
     ffmpeg, model = fetch(), fetch_model()
     work, release = ROOT / "build", ROOT / "dist"
     work.mkdir(exist_ok=True)
+    icon = ROOT / "subtitle_tool" / "ui" / "icon.ico"
     # 모델과 FFmpeg가 들어가면 커지므로 실행할 때마다 푸는 onefile 대신 폴더 방식을 쓴다.
     subprocess.run([
         sys.executable, "-m", "PyInstaller", "--onedir", "--windowed", "--noupx", "--noconfirm",
         "--name", NAME, "--paths", str(ROOT), "--workpath", str(work), "--specpath", str(work),
         "--distpath", str(release),
+        "--icon", str(icon), "--add-data", f"{icon}{os.pathsep}subtitle_tool/ui",
         # 음성 감지 모델(faster_whisper/assets)과 Windows OCR 연결 모듈은 자동으로 잡히지 않는다.
         "--collect-data", "faster_whisper", "--collect-binaries", "ctranslate2", "--collect-all", "winrt",
         str(ROOT / "tools" / "app_entry.py"),

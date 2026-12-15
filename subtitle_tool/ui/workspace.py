@@ -320,13 +320,20 @@ class DraftScreen(Workspace):
             widgets.append(widget)
         self.cut, self.time_entry, self.character = widgets
 
-        heard = ttk.Frame(panel, style="Card.TFrame")
-        heard.pack(fill="x", pady=(10, 0))
-        ttk.Label(heard, text="들린 말", style="Meta.TLabel").pack(side="left")
-        self.button(heard, "↓ 본문에 넣기").pack(side="right")
-        self.source_text = ttk.Label(panel, text="—", wraplength=width, justify="left")
-        self.source_text.pack(fill="x", pady=(4, 0))
-        ttk.Label(panel, text="본문", style="Meta.TLabel").pack(anchor="w", pady=(10, 4))
+        sources = ttk.Frame(panel, style="Card.TFrame")
+        sources.pack(fill="x", pady=(10, 0))
+        sources.columnconfigure(1, weight=1)
+        labels = []
+        for row, (name, key) in enumerate((("시나리오", "시나리오 넣기"), ("음성 인식", "음성 넣기"))):
+            ttk.Label(sources, text=name, style="Meta.TLabel").grid(row=row, column=0, sticky="nw", pady=(7, 0))
+            label = ttk.Label(sources, text="—", wraplength=width - 170, justify="left")
+            label.grid(row=row, column=1, sticky="w", padx=8, pady=(5, 0))
+            button = self.button(sources, key)
+            button.configure(text="↓ 넣기")
+            button.grid(row=row, column=2, sticky="ne", pady=(4, 0))
+            labels.append(label)
+        self.scenario_text, self.heard_text = labels
+        ttk.Label(panel, text="본문 (XLSX에 저장되는 대사)", style="Meta.TLabel").pack(anchor="w", pady=(10, 4))
         self.text = self.editor_text(panel)
         self.text.configure(height=3, wrap="word")
         self.text.pack(fill="x")

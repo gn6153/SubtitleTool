@@ -62,6 +62,24 @@ def _times(spoken, links, count):
     return timed, [u for u in range(len(spoken)) if u not in used]
 
 
+def _join_broken(added: list, starts: list[float]) -> list:
+    """길이 제한 때문에 문장 중간에서 끊긴, 시나리오에 없는 말을 다시 잇는다.
+
+    문장이 끝났거나, 잠깐이라도 쉬었거나, 그 사이에 시나리오 대사가 있으면 잇지 않는다.
+    """
+    result: list = []
+    for item in added:
+        start, end, text, reason = item
+        last = result[-1] if result else None
+        if (last and reason == last[3] == "시나리오에 없음" and start - last[1] <= 0.6
+                and not re.search(r"[.!?…~]$", last[2]) and len(last[2]) + len(text) <= 120
+                and not any(last[0] < other < start for other in starts)):
+            result[-1] = (last[0], end, f"{last[2]} {text}", reason)
+        else:
+            result.append(item)
+    return result
+
+
 def assemble(scenario: Scenario, spoken, sounds, fps: str) -> Draft:
     """시나리오 대사를 본문으로 두고 음성에서 시각을 붙인다. 시나리오에 없는 말은 시각 자리에 넣는다.
 
@@ -112,6 +130,7 @@ def assemble(scenario: Scenario, spoken, sounds, fps: str) -> Draft:
             sounds = [*sounds, (utterance.start, utterance.end)]  # 알아들을 수 없는 소리
             continue
         added.append((utterance.start, utterance.end, utterance.text, "시나리오에 없음"))
+    added = _join_broken(added, [row.start_seconds for row in rows if row.time])
     added += [(start, end, "", "소리만 있음") for start, end in sounds]
 
     # 시나리오 순서를 따르되 시각이 있는 행은 시간순. 시각 없는 행은 앞 대사 뒤에 붙인다.

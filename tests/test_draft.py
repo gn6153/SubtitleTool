@@ -89,6 +89,13 @@ def test_name_and_line_in_separate_centered_paragraphs():
         ("주인공", "멈춰-!!"), ("친구", "뭐지?"), ("주인공", "친구!!")]
 
 
+def test_broken_sentence_is_joined():
+    scenario = parse_paragraphs(["S# 1. 숲"])
+    spoken = [Utterance(1.0, 3.0, "사실 별건 아닌"), Utterance(3.1, 4.0, "것 같기는 해."),
+              Utterance(4.2, 5.0, "그래?")]
+    assert [r.text for r in assemble(scenario, spoken, [], "24").rows] == ["사실 별건 아닌 것 같기는 해.", "그래?"]
+
+
 def test_character_name_without_directions():
     assert [character_of(s) for s in ("주인공(V.O)", "기기VO", "친구 (V.O)", "행인1,2", "VO", "OFF")] == [
         "주인공", "기기", "친구", "행인1/2", "", ""]
