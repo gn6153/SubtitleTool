@@ -8,7 +8,7 @@ from tkinter import filedialog, messagebox
 import openpyxl
 
 from .. import media
-from ..core.cues import ERROR, Limits, build_cues
+from ..core.cues import ERROR, PRESETS, Limits, build_cues
 from ..core.document import Document, format_like, time_text
 from ..core.script import Mapping, detect
 from ..core.speaker import cast_keys, normalize_character, parse
@@ -147,7 +147,8 @@ class SubtitleScreen(EditorActions, SubtitleLayout):
             raise ValueError("자막 한도에는 숫자를 넣으세요") from None
         if line < 5 or lines < 1 or cps < 1 or not 0 < low <= high:
             raise ValueError("자막 한도 값이 너무 작거나 순서가 맞지 않습니다")
-        return Limits(line, lines, cps, low, high)
+        solo = PRESETS["en" if language == "영문" else "ko"].solo_chars
+        return Limits(line, lines, cps, low, high, solo)
 
     def offset_seconds(self) -> float:
         try:

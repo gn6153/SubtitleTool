@@ -137,6 +137,23 @@ def test_label_is_not_broken_and_stacked_rows_stay_short():
     assert texts(rows, Limits(line_chars=36)) == ["Hero: We should head back to the camp now.\nCreature: Pi!"]
 
 
+def test_single_speaker_wraps_earlier_than_shared_cue():
+    long = "I thought this road would take us to the camp before dark."  # 배역명 포함 54자 초과
+    alone = texts([Row(5, "00:00:01:00", "Hero", long)], PRESETS["en"])
+    assert alone[0].count("\n") == 1
+    shared = texts([Row(5, "00:00:01:00", "Hero", long), Row(6, "00:00:01:00", "Creature", "Pi!")], PRESETS["en"])
+    assert shared == [f"Hero: {long}\nCreature: Pi!"]
+
+
+def test_three_or_more_sounds_share_a_line():
+    def cue(*names):
+        return texts([Row(n, "00:00:01:00", name, "(panting)") for n, name in enumerate(names, 5)], PRESETS["en"])
+
+    assert cue("Hero", "Creature") == ["Hero: (panting)\nCreature: (panting)"]
+    assert cue("Hero", "Creature", "Device") == ["Hero: (panting) / Creature: (panting) / Device: (panting)"]
+    assert cue("Guard 1", "Guard 2", "Guard 3") == ["Guard 1/2/3: (panting)"]
+
+
 def test_speakers_get_own_lines():
     cues = build_cues([Row(1, "00:00:01:00", "Hero / Pet", "Hero: Huh?\nPet: Tang?")], PRESETS["en"], "24")
     assert cues[0].text == "Hero: Huh?\nPet: Tang?"

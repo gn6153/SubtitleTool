@@ -17,7 +17,7 @@ class Line:
     @property
     def spoken(self) -> str:
         """지시문을 뺀, 소리 내어 읽는 부분."""
-        return " ".join(re.sub(r"\([^()]*\)|[<>]", " ", self.text).split())
+        return " ".join(re.sub(r"\([^()]*\)|\[[^\[\]]*\]|[<>]", " ", self.text).split())
 
 
 @dataclass

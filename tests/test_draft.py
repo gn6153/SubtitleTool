@@ -5,7 +5,7 @@ from subtitle_tool.draft import cuts
 from subtitle_tool.draft.align import align
 from subtitle_tool.draft.document import DraftDocument, load_xlsx
 from subtitle_tool.draft.pipeline import assemble, character_of
-from subtitle_tool.draft.scenario import parse_paragraphs
+from subtitle_tool.draft.scenario import Line, parse_paragraphs
 from subtitle_tool.draft.speech import Utterance, utterances
 
 PARAGRAPHS = [
@@ -87,6 +87,11 @@ def test_name_and_line_in_separate_centered_paragraphs():
     scenario = parse_paragraphs(paragraphs, centered={2, 3, 5, 6, 7, 8})
     assert [(l.speaker, l.spoken) for l in scenario.lines] == [
         ("주인공", "멈춰-!!"), ("친구", "뭐지?"), ("주인공", "친구!!")]
+
+
+def test_stage_directions_are_not_spoken():
+    line = Line(1, "주인공", "(웃으며) 안녕~ [카메라가 두 사람을 비추는] 반가워!")
+    assert line.spoken == "안녕~ 반가워!"
 
 
 def test_broken_sentence_is_joined():
