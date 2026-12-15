@@ -54,7 +54,7 @@ def split_text(text: str, limit: int) -> list[str]:
 
 
 def _keep_labels(tokens: list[str], width: int) -> list[str]:
-    """'Phantom Claw 2:' 같은 배역명 중간에서는 줄을 바꾸지 않는다."""
+    """'Guard Robot 2:' 같은 배역명 중간에서는 줄을 바꾸지 않는다."""
     result: list[str] = []
     start = 0  # 지금 배역명이 시작할 수 있는 위치
     for token in tokens:

@@ -163,4 +163,4 @@ def test_numbered_roles_are_grouped():
     assert compact_label("Male 1 / Male 2 / Male 3 / Female 1") == "Male 1/2/3 / Female 1"
     assert compact_label("주민A/주민B") == "주민A/B"
     assert compact_label("Hero / Pet") == "Hero / Pet"
-    assert compact_label("Phantom Claw 2") == "Phantom Claw 2"
+    assert compact_label("Guard Robot 2") == "Guard Robot 2"
