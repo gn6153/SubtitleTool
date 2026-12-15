@@ -48,10 +48,10 @@ class SubtitleScreen(Analysis, StillView, EditorActions, SubtitleLayout):
     def _connect(self):
         self._connect_editor({
             "대본 선택": self.choose_script, "영상 선택": self.choose_video, "SRT 저장": self.save_srt,
-            "XLSX로 저장": self.save_xlsx, "XLSX 다시 불러오기": self.reload, "설정 ▾": self.toggle_settings,
-            "음성으로 싱크 확인": self.start_sync, "취소": self.cancel, "이 시각으로 적용": self.apply_sync,
-            "음성 시각부터 듣기": self.listen_voice, "무시": self.ignore_sync,
-            "차이 1초 이상 모두 적용": self.apply_all_sync,
+            "XLSX 저장": self.save_xlsx, "설정 ▾": self.toggle_settings,
+            "음성으로 싱크 확인": self.start_sync, "취소": self.cancel, "음성 시각으로 적용": self.apply_sync,
+            "▶ 대본 시각에서 듣기": self.listen_script, "▶ 음성 시각에서 듣기": self.listen_voice,
+            "이대로 두기": self.confirm, "남은 싱크 차이 모두 적용…": self.apply_all_sync,
         })
         self.show.trace_add("write", lambda *_: self.refresh())
         for widget in (self.sheet, self.first_row, self.time_column, self.character_column, self.text_column):
@@ -67,6 +67,49 @@ class SubtitleScreen(Analysis, StillView, EditorActions, SubtitleLayout):
         starts = [c.start for c in self.cues if number in c.rows and c.start is not None]
         return float(starts[0]) + 0.04 if starts else None
 
+    def format_seconds(self, seconds: float) -> str:
+        return srt_time(Fraction(seconds).limit_denominator(1000))
+
+    def listen_range(self, number: int):
+        cues = [c for c in self.cues if number in c.rows and c.start is not None]
+        return (float(cues[0].start), float(cues[-1].end)) if cues else None
+
+    def _length(self, number: int) -> float:
+        found = self.listen_range(number)
+        return max(found[1] - found[0], 1.0) if found else 2.5
+
+    def strip_for(self, number: int):
+        """싱크 차이가 있는 행은 대본 구간과 음성 구간을 함께 보여 준다."""
+        found = self.listen_range(number)
+        rows = {r.number: r for r in self.document.rows}
+        if found and self._flagged(number, rows):
+            voice, length = self.voice[number], self._length(number)
+            script = found[0]
+            return {"lo": min(script, voice), "hi": max(found[1], voice + length),
+                    "bands": [(script, found[1], theme.band), (voice, voice + length, theme.amber_band)],
+                    "marks": [(script, theme.text_sub, f"대본 {self.format_seconds(script)}", True),
+                              (voice, theme.amber, f"음성 {self.format_seconds(voice)}", False)],
+                    "info": f"대본 구간 {self.format_seconds(script)} – {self.format_seconds(found[1])}\n"
+                            f"음성 구간 {self.format_seconds(voice)} – {self.format_seconds(voice + length)}"}
+        return super().strip_for(number)
+
+    # --- 확인 ---------------------------------------------------------------
+    def _issues(self, number: int):
+        return [i for c in self.cues if number in c.rows for i in c.issues]
+
+    def _issue_pending(self, number: int) -> bool:
+        """오류는 고칠 때까지, 경고는 확인 완료를 누를 때까지 남는다."""
+        return any(i.level == ERROR or number not in self.confirmed for i in self._issues(number))
+
+    def is_pending(self, number: int) -> bool:
+        rows = {r.number: r for r in self.document.rows}
+        return self._flagged(number, rows) or self._issue_pending(number)
+
+    def can_confirm(self, number: int) -> bool:
+        if any(i.level == ERROR for i in self._issues(number)):
+            self.say("오류는 확인 완료로 넘길 수 없습니다. 고친 뒤 저장하세요.")
+            return False
+        return True
     # --- 파일 ---------------------------------------------------------------
     def choose_script(self):
         if not self.can_leave():
@@ -140,12 +183,6 @@ class SubtitleScreen(Analysis, StillView, EditorActions, SubtitleLayout):
         if mapping != self.document.mapping and self.can_leave():
             self.load(self.document.path)
 
-    def reload(self):
-        if not self.document:
-            self.say("먼저 대본을 선택하세요.")
-        elif self.can_leave():
-            self.load(self.document.path)
-
     def choose_video(self):
         path = filedialog.askopenfilename(
             parent=self, filetypes=[("영상", "*.mp4 *.mov *.mkv *.avi"), ("모두", "*.*")])
@@ -207,34 +244,34 @@ class SubtitleScreen(Analysis, StillView, EditorActions, SubtitleLayout):
         self.items = {}
         listed = set()  # 긴 대사가 두 자막으로 나뉘어도 싱크 차이 목록에는 한 번만 보인다
         for position, cue in enumerate(self.cues, 1):
-            if mode == "확인 필요" and not cue.issues:
-                continue
-            level = "err" if any(i.level == ERROR for i in cue.issues) else "warn" if cue.issues else ""
             for number in cue.rows:
+                if mode == "확인 필요" and not self._issue_pending(number):
+                    continue
                 if mode == "싱크 차이" and (number not in flagged or number in listed):
                     continue
                 listed.add(number)
                 row = rows[number]
+                issues = [i for i in cue.issues if i.level == ERROR or number not in self.confirmed]
+                level = "err" if any(i.level == ERROR for i in issues) else "warn" if issues else ""
                 # 같은 시각의 행이 한 자막이 되면, 편집할 수 있게 행마다 한 줄씩 보여 준다.
                 shown = cue.text if len(cue.rows) == 1 else " / ".join(
                     p.render() for p in parse(row.character, row.text, cast))
-                notes = (["싱크 확인"] if number in flagged else []) + [i.message for i in cue.issues]
-                item = self.table.insert("", "end", tags=(level,), values=(
+                notes = (["싱크 확인"] if number in flagged else []) + [i.message for i in issues]
+                delta = self._delta(number, rows) if self.analyzed else None
+                done = not notes and number in self.confirmed and (
+                    bool(cue.issues) or (delta is not None and abs(delta) >= SYNC_LIMIT))
+                item = self.table.insert("", "end", tags=(level or ("done" if done else ""),), values=(
                     position, srt_time(cue.start) if cue.start is not None else "—",
                     normalize_character(row.character), shown.replace("\n", " ⏎ "),
-                    self._diff_text(number, rows), "● " + ", ".join(notes) if notes else ""))
+                    self._diff_text(number, rows),
+                    "✓ 확인함" if done else "● " + ", ".join(notes) if notes else ""))
                 self.items[item] = (number, cue)
         errors = sum(any(i.level == ERROR for i in c.issues) for c in self.cues)
         warnings = sum(bool(c.issues) for c in self.cues) - errors
         self.summary.configure(text=f"자막 {len(self.cues)}개 · 오류 {errors} · 경고 {warnings}")
-        self.filters["전체"].configure(text=f"전체 {len(rows)}")
-        self.filters["싱크 차이"].configure(text=f"싱크 차이 {len(flagged)}")
-        self.filters["확인 필요"].configure(text=f"확인 필요 {sum(bool(c.issues) for c in self.cues)}")
-        apply_all = self.buttons["차이 1초 이상 모두 적용"]
-        if flagged:
-            apply_all.pack(side="right", padx=(0, 8))
-        else:
-            apply_all.pack_forget()
+        self.set_counts(전체=len(rows), **{"싱크 차이": len(flagged),
+                                         "확인 필요": sum(self._issue_pending(n) for n in rows)})
+        self.buttons["남은 싱크 차이 모두 적용…"].state(["!disabled" if flagged else "disabled"])
         self.character.configure(
             values=sorted({normalize_character(r.character) for r in self.document.rows if r.character}))
         if not self._select(select):
@@ -273,6 +310,7 @@ class SubtitleScreen(Analysis, StillView, EditorActions, SubtitleLayout):
         self.preview.configure(text=f"자막 미리보기: {shown or '—'}")
         self._show_sync(number)
         self._show_still()
+        self._update_strip()
 
     def _editor_values(self):
         return (self.time_entry.get().strip(), self.character.get().strip(),
@@ -311,7 +349,7 @@ class SubtitleScreen(Analysis, StillView, EditorActions, SubtitleLayout):
         self.voice: dict[int, float] = {}   # 행 번호 → 음성에서 찾은 시작 시각(영상 기준 초)
         self.voice_words = None             # 인식한 낱말. 같은 영상이면 다시 인식하지 않는다
         self.analyzed = False
-        self.ignored: set[int] = set()
+        self.confirmed = set()              # 확인 완료(싱크 차이는 '이대로 두기'와 같다)
 
     def _script_seconds(self, row):
         """대본 시각을 영상 기준 초로. 시각이 없거나 읽을 수 없으면 None."""
@@ -330,7 +368,7 @@ class SubtitleScreen(Analysis, StillView, EditorActions, SubtitleLayout):
 
     def _flagged(self, number, rows) -> bool:
         delta = self._delta(number, rows) if self.analyzed else None
-        return delta is not None and abs(delta) >= SYNC_LIMIT and number not in self.ignored
+        return delta is not None and abs(delta) >= SYNC_LIMIT and number not in self.confirmed
 
     def _diff_text(self, number, rows) -> str:
         if not self.analyzed:
@@ -380,7 +418,7 @@ class SubtitleScreen(Analysis, StillView, EditorActions, SubtitleLayout):
             if row.number in korean and seconds is not None:
                 items.append((row.number, seconds, korean[row.number]))
         self.voice = sync.find_voice_starts(items, words)
-        self.analyzed, self.ignored = True, set()
+        self.analyzed = True
         self.refresh()
         rows = {r.number: r for r in self.document.rows}
         flagged = sum(self._flagged(n, rows) for n in rows)
@@ -391,59 +429,39 @@ class SubtitleScreen(Analysis, StillView, EditorActions, SubtitleLayout):
         rows = {r.number: r for r in self.document.rows} if self.document else {}
         delta = self._delta(number, rows) if self.analyzed and number is not None else None
         flagged = number is not None and self._flagged(number, rows)
+        big = delta is not None and abs(delta) >= SYNC_LIMIT
         if not self.analyzed:
             title, text = "싱크", "‘음성으로 싱크 확인’을 누르면 대본 시각을 영상의 음성과 비교합니다."
         elif delta is None:
             title, text = "음성 비교", "음성에서 확실히 찾지 못했습니다. 짧은 대사, 소리, 지문은 비교하지 않습니다."
         elif flagged:
             title = "● 싱크 확인"
-            text = f"음성에서는 {srt_time(Fraction(self.voice[number]).limit_denominator(1000))}에 시작합니다 (대본보다 {delta:+.1f}초)"
+            text = (f"대본 {self.format_seconds(self.voice[number] - delta)} → 음성 "
+                    f"{self.format_seconds(self.voice[number])} ({delta:+.1f}초)")
+        elif big and number in self.confirmed:
+            title, text = "✓ 확인함", "이 대사의 싱크는 확인했습니다."
         else:
             title, text = "음성 비교", f"음성과 {delta:+.1f}초 차이입니다 ({SYNC_LIMIT:g}초 이내)."
         self.sync_title.configure(text=title, foreground=theme.amber if flagged else theme.text_sub)
         self.sync_text.configure(text=text)
-        for label, enabled in (("이 시각으로 적용", delta is not None and abs(delta) >= 0.05),
-                               ("음성 시각부터 듣기", delta is not None), ("무시", flagged)):
+        for label, enabled in (("▶ 대본 시각에서 듣기", delta is not None), ("▶ 음성 시각에서 듣기", delta is not None),
+                               ("음성 시각으로 적용", delta is not None and abs(delta) >= 0.05),
+                               ("이대로 두기", flagged)):
             self.buttons[label].state(["!disabled" if enabled else "disabled"])
-        self._draw_sync_bar(number, delta)
-
-    def _draw_sync_bar(self, number, delta):
-        bar = self.sync_bar
-        bar.delete("all")
-        if delta is None or number is None:
-            return
-        width = int(bar.cget("width"))
-        voice = self.voice[number]
-        script = voice - delta
-        low, high = min(script, voice) - 1.5, max(script, voice) + 1.5
-        if high - low < 4:
-            middle = (high + low) / 2
-            low, high = middle - 2, middle + 2
-
-        def x(seconds):
-            return 8 + (seconds - low) / (high - low) * (width - 16)
-
-        bar.create_line(8, 30, width - 8, 30, fill=theme.line, width=3)
-        for seconds, color, label, top in ((script, theme.text_sub, "대본", True), (voice, theme.amber, "음성", False)):
-            bar.create_line(x(seconds), 20, x(seconds), 40, fill=color, width=2)
-            bar.create_text(min(max(x(seconds), 70), width - 70), 8 if top else 52, text=f"{label} {srt_time(Fraction(seconds).limit_denominator(1000))}",
-                            fill=color, font="font_small")
 
     def apply_sync(self):
+        """이 행의 시작 시각을 음성 시각으로 바꾸고, 다음 확인할 행으로 간다."""
         number = self.current
         if number is None or number not in self.voice:
             return
         self.commit()
-
-        def action(n):
-            row = self.document.row(n)
-            seconds = max(0.0, self.voice[n] - self.offset_seconds())
-            time = format_like(Fraction(f"{seconds:.3f}"), row.time, self.fps.get())
-            self.document.update(n, time=time)
-            self.say(f"타임코드를 {time}으로 바꿨습니다. 되돌리기로 취소할 수 있습니다.")
-            return n
-
-        self._edit(action)
+        row = self.document.row(number)
+        seconds = max(0.0, self.voice[number] - self.offset_seconds())
+        time = format_like(Fraction(f"{seconds:.3f}"), row.time, self.fps.get())
+        self.document.update(number, time=time)
+        self._stop()
+        self.resolved(number)
+        self.say(f"타임코드를 {time}으로 바꿨습니다. 되돌리기로 취소할 수 있습니다.")
 
     def apply_all_sync(self):
         if not self.analyzed:
@@ -455,32 +473,31 @@ class SubtitleScreen(Analysis, StillView, EditorActions, SubtitleLayout):
             if self._flagged(number, rows):
                 seconds = max(0.0, self.voice[number] - self.offset_seconds())
                 times[number] = format_like(Fraction(f"{seconds:.3f}"), row.time, self.fps.get())
+        if not times:
+            self.say("남은 싱크 차이가 없습니다.")
+            return
+        if not messagebox.askyesno(
+                "남은 싱크 차이를 모두 적용할까요?",
+                f"1초 넘게 다른 {len(times)}줄의 시작 시각을 음성 기준으로 바꿉니다.\n"
+                "한 줄씩 확인하지 않은 줄도 포함됩니다. 되돌리기 한 번으로 취소할 수 있습니다.", parent=self):
+            return
         count = self.document.set_times(times)
         number, self.current = self.current, None
         self.refresh(select=number)
         self.say(f"{count}줄의 타임코드를 음성에 맞췄습니다. 되돌리기 한 번으로 취소할 수 있습니다.")
 
-    def ignore_sync(self):
-        if self.current is not None:
-            self.ignored.add(self.current)
-            self.refresh(select=self.current)
+    def listen_script(self):
+        found = self.listen_range(self.current) if self.current is not None else None
+        if found:
+            self._play(*found)
 
     def listen_voice(self):
         number = self.current
         if number is None or number not in self.voice:
             return
-        cues = [c for c in self.cues if number in c.rows and c.start is not None]
-        length = float(cues[-1].end - cues[0].start) if cues else 2.5
-        self._play(self.voice[number], self.voice[number] + max(length, 1.5))
+        self._play(self.voice[number], self.voice[number] + self._length(number))
 
-    # --- 듣기와 저장 ---------------------------------------------------------
-    def listen(self):
-        cues = [c for c in self.cues if self.current in c.rows and c.start is not None]
-        if not cues:
-            self.say("시각이 있는 행을 선택하세요.")
-            return
-        self._play(float(cues[0].start), float(cues[-1].end))
-
+    # --- 저장 ---------------------------------------------------------------
     def save_xlsx(self):
         if not self.document:
             self.say("먼저 대본을 선택하세요.")
@@ -498,10 +515,9 @@ class SubtitleScreen(Analysis, StillView, EditorActions, SubtitleLayout):
         except OSError as error:
             messagebox.showerror("저장할 수 없습니다", str(error), parent=self)
             return
-        # 이후의 '다시 불러오기'는 저장한 파일을 읽는다.
         self.current = None
         self.load(path)
-        self.say(f"저장했습니다: {path}")
+        self.saved("XLSX", path)
 
     def save_srt(self):
         if not self.document:
@@ -532,4 +548,4 @@ class SubtitleScreen(Analysis, StillView, EditorActions, SubtitleLayout):
         except (ValueError, OSError) as error:
             messagebox.showerror("저장할 수 없습니다", str(error), parent=self)
             return
-        self.say(f"저장했습니다: {path}")
+        self.saved("SRT", path)

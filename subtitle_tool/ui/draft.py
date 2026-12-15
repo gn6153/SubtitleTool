@@ -45,7 +45,7 @@ class DraftScreen(Analysis, StillView, EditorActions, DraftLayout):
         self.scenario_path: Path | None = None
         self._connect_editor({
             "영상 선택": self.choose_video, "시나리오 선택": self.choose_scenario, "분석 시작": self.start,
-            "취소": self.cancel, "XLSX 저장": self.save_xlsx, "XLSX 다시 불러오기": self.reload,
+            "취소": self.cancel, "XLSX 저장": self.save_xlsx, "XLSX 불러오기": self.choose_xlsx,
             "선택 행에 캐릭터 지정": self.ask_character, "시나리오 넣기": self.insert_scenario,
             "음성 넣기": self.insert_heard,
         })
@@ -54,6 +54,17 @@ class DraftScreen(Analysis, StillView, EditorActions, DraftLayout):
 
     def still_time(self, number: int):
         return self.document.row(number).start_seconds + 0.04
+
+    def is_pending(self, number: int) -> bool:
+        row = self.document.row(number)
+        return bool(row.reason) and number not in self.confirmed
+
+    def listen_range(self, number: int):
+        row = self.document.row(number)
+        return row.start_seconds, max(row.end_seconds, row.start_seconds + 0.5)
+
+    def format_seconds(self, seconds: float) -> str:
+        return format_like(max(seconds, 0), "00:00:00:00", self.document.fps if self.document else "24")
 
     # --- 입력 ---------------------------------------------------------------
     def choose_video(self):
@@ -95,6 +106,7 @@ class DraftScreen(Analysis, StillView, EditorActions, DraftLayout):
 
     def show_draft(self, draft):
         self.document, self.current = DraftDocument(draft), None
+        self.confirmed = set()
         self.primary("XLSX 저장")
         self.table.selection_set(())
         self.refresh()
@@ -115,13 +127,14 @@ class DraftScreen(Analysis, StillView, EditorActions, DraftLayout):
         self.table.delete(*self.table.get_children())
         self.items = {}
         for position, row in enumerate(rows, 1):
-            if only_problems and not row.reason:
+            if only_problems and not self.is_pending(row.number):
                 continue
-            item = self.table.insert("", "end", values=(
-                position, row.cut, row.time, row.character, row.text, f"● {row.reason}" if row.reason else ""))
+            done = bool(row.reason) and row.number in self.confirmed
+            mark = "✓ 확인함" if done else f"● {row.reason}" if row.reason else ""
+            item = self.table.insert("", "end", tags=("done",) if done else (), values=(
+                position, row.cut, row.time, row.character, row.text, mark))
             self.items[item] = (row.number,)
-        self.filters["전체"].configure(text=f"전체 {len(rows)}")
-        self.filters["확인 필요"].configure(text=f"확인 필요 {sum(bool(r.reason) for r in rows)}")
+        self.set_counts(전체=len(rows), **{"확인 필요": sum(self.is_pending(r.number) for r in rows)})
         self.character.configure(values=self._names())
         found = {number: item for item, (number,) in self.items.items()}
         if select not in found:
@@ -152,6 +165,7 @@ class DraftScreen(Analysis, StillView, EditorActions, DraftLayout):
         self.current, self.loaded = number, values
         self._show_source(row)
         self._show_still()
+        self._update_strip()
 
     def _editor_values(self):
         return (self.cut.get().strip(), self.time_entry.get().strip(), self.character.get().strip(),
@@ -248,14 +262,6 @@ class DraftScreen(Analysis, StillView, EditorActions, DraftLayout):
         window.grab_set()
         name.focus_set()
 
-    # --- 듣기 ---------------------------------------------------------------
-    def listen(self):
-        if self.current is None:
-            self.say("행을 선택하세요.")
-            return
-        row = self.document.row(self.current)
-        self._play(row.start_seconds, max(row.end_seconds, row.start_seconds + 0.5))
-
     # --- 저장 ---------------------------------------------------------------
     def save_xlsx(self):
         if not self.document:
@@ -275,19 +281,16 @@ class DraftScreen(Analysis, StillView, EditorActions, DraftLayout):
         except OSError as error:
             messagebox.showerror("저장할 수 없습니다", str(error), parent=self)
             return
-        self.say(f"저장했습니다: {path}")
+        self.saved("XLSX", path)
 
-    def reload(self):
-        """저장한 XLSX(엑셀에서 고친 것 포함)를 다시 연다."""
+    def choose_xlsx(self):
+        """이전에 저장한 1차 대본 XLSX(엑셀에서 고친 것 포함)를 골라 이어서 작업한다."""
         if not EditorActions.can_leave(self):
             return
-        path = self.document.path if self.document else None
-        if not path:
-            chosen = filedialog.askopenfilename(parent=self, filetypes=XLSX)
-            if not chosen:
-                return
-            path = Path(chosen)
-        self.load(path)
+        folder = (self.document.path.parent if self.document and self.document.path else None)
+        chosen = filedialog.askopenfilename(parent=self, filetypes=XLSX, initialdir=folder)
+        if chosen:
+            self.load(Path(chosen))
 
     def load(self, path: Path):
         fps = self.document.fps if self.document else pipeline.frame_rate_name(self.video and self.video.fps)
@@ -297,6 +300,7 @@ class DraftScreen(Analysis, StillView, EditorActions, DraftLayout):
             messagebox.showerror("대본을 열 수 없습니다", str(error), parent=self)
             return
         self.document, self.current = document, None
+        self.confirmed = set()
         self.table.selection_set(())
         self.refresh()
         self.say(f"{path.name} · {len(document.rows)}행을 읽었습니다.")

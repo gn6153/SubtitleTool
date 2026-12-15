@@ -35,7 +35,7 @@ def test_edit_and_save(tmp_path):
 
         screen.text.delete("1.0", "end")
         screen.text.insert("1.0", "Good morning.")
-        screen.commit_and_next()
+        screen.confirm()
         root.update()
         assert screen.document.row(4).text == "Good morning." and screen.current == 5
 

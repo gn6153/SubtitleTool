@@ -1,5 +1,6 @@
 """음성과 대본 시각 비교. 실제 음성 인식은 거치지 않고 낱말 목록을 직접 만든다."""
 import tkinter as tk
+from tkinter import messagebox
 
 import openpyxl
 
@@ -50,7 +51,7 @@ def make_script(path):
     book.save(path)
 
 
-def test_screen_flags_applies_and_undoes(tmp_path):
+def test_screen_flags_applies_and_undoes(tmp_path, monkeypatch):
     source = tmp_path / "script.xlsx"
     make_script(source)
     words = words_of("오늘은 날씨가 정말 좋네요", 6.5) + words_of("저쪽으로 같이 가볼까요", 10.2)
@@ -71,7 +72,7 @@ def test_screen_flags_applies_and_undoes(tmp_path):
         diffs = [screen.table.item(i, "values")[4] for i in screen.table.get_children()]
         assert diffs == ["+1.5", "+0.2", "—"]
         assert screen.filters["싱크 차이"].cget("text") == "싱크 차이 1"
-        assert "00:00:06,500" in screen.sync_text.cget("text") and "+1.5" in screen.sync_text.cget("text")
+        assert "00:00:06,500" in screen.sync_text.cget("text") and "1.5초" in screen.sync_text.cget("text")
 
         screen.show.set("싱크 차이")
         root.update()
@@ -85,6 +86,7 @@ def test_screen_flags_applies_and_undoes(tmp_path):
         screen.undo()
         assert screen.document.row(4).time == "00:00:05:00"
 
+        monkeypatch.setattr(messagebox, "askyesno", lambda *a, **k: True)
         screen.apply_all_sync()
         assert screen.document.row(4).time == "00:00:06:12" and screen.document.row(5).time == "00:00:10:00"
         screen.undo()
@@ -92,8 +94,9 @@ def test_screen_flags_applies_and_undoes(tmp_path):
 
         screen.table.selection_set(screen.table.get_children()[0])
         root.update()
-        screen.ignore_sync()
+        screen.confirm()  # '이대로 두기'와 같다
         assert screen.filters["싱크 차이"].cget("text") == "싱크 차이 0"
+        assert 4 in screen.confirmed
     finally:
         root.destroy()
 

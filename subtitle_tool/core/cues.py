@@ -179,8 +179,6 @@ def build_cues(rows: list[Row], limits: Limits, fps: str = "24", offset=0,
         for position, text in enumerate(texts):
             stop = end if position == len(texts) - 1 else cursor + (end - start) * _length(text) / total
             cue = Cue(numbers, text, cursor, stop, estimated_end=explicit is None)
-            if len(texts) > 1:
-                cue.add(WARNING, "분할 시각 추정")
             cues.append(cue)
             cursor = stop
 

@@ -1,5 +1,6 @@
-"""1차 대본 화면에서 고치기 → 저장 → 다시 불러오기. 음성 인식은 거치지 않는다."""
+"""1차 대본 화면에서 고치기 → 저장 → 불러오기. 음성 인식은 거치지 않는다."""
 import tkinter as tk
+from tkinter import filedialog
 
 from subtitle_tool.draft.pipeline import assemble
 from subtitle_tool.draft.scenario import parse_paragraphs
@@ -9,7 +10,7 @@ from subtitle_tool.ui.app import App
 from test_draft import PARAGRAPHS
 
 
-def test_edit_assign_and_reload(tmp_path):
+def test_edit_assign_and_reload(tmp_path, monkeypatch):
     spoken = [Utterance(1.0, 3.0, "첫날이라 너무 긴장해서 일찍 일어났나 그럼 산책이나 할까"),
               Utterance(5.0, 5.5, "삐"), Utterance(9.0, 10.0, "오늘은 그냥 쉬고 싶은데")]
     root = tk.Tk()
@@ -58,7 +59,8 @@ def test_edit_assign_and_reload(tmp_path):
         target = tmp_path / "draft.xlsx"
         screen.write_xlsx(target)
         assert not screen.document.dirty
-        screen.reload()
+        monkeypatch.setattr(filedialog, "askopenfilename", lambda **kw: str(target))
+        screen.choose_xlsx()
         root.update()
         assert len(screen.document.rows) == count - 1 and screen.document.path == target
     finally:

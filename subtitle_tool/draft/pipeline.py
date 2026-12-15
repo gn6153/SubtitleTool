@@ -106,15 +106,16 @@ def assemble(scenario: Scenario, spoken, sounds, fps: str) -> Draft:
         else:
             start, end = spoken[members[0]].start, spoken[members[-1]].end
             reasons = []
+            shared = False  # 한 덩어리 발화를 여러 대사가 나눠 가진 경우: 글자 수로 시각을 나누고 따로 표시하지 않는다
             siblings = sorted(shares.get(members[0], [])) if len(members) == 1 else []
             if len(siblings) > 1:
                 total = sum(len(lines[i].spoken) for i in siblings)
                 before = sum(len(lines[i].spoken) for i in siblings if i < index)
                 length = end - start
                 start, end = start + length * before / total, start + length * (before + len(line.spoken)) / total
-                reasons.append("시각 추정")
+                shared = True
             row.heard = " ".join(spoken[u].text for u in members)
-            if not reasons and similarity(normalize(row.heard), normalize(line.spoken)) < CLOSE:
+            if not shared and not reasons and similarity(normalize(row.heard), normalize(line.spoken)) < CLOSE:
                 reasons.append("음성과 다름")
             row.time = format_like(start, "00:00:00:00", fps)
             row.start_seconds, row.end_seconds, row.reason = start, end, ", ".join(reasons)

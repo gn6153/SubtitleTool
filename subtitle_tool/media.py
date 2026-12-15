@@ -1,8 +1,10 @@
 """ffprobe로 영상 정보를 읽고 ffplay로 구간 소리를 듣는다."""
 import json
+import re
 import shutil
 import subprocess
 import sys
+import threading
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
@@ -66,3 +68,42 @@ def play(path, start: float, length: float) -> subprocess.Popen:
              str(path)], creationflags=_NO_WINDOW)
     except OSError as error:
         raise RuntimeError(BLOCKED) from error
+
+
+class Playback:
+    """ffplay로 구간을 재생하고, 지금 들리는 위치(영상 기준 초)를 position으로 알려 준다."""
+
+    def __init__(self, path, start: float, length: float):
+        tool = find_tool("ffplay")
+        if not tool:
+            raise RuntimeError("FFmpeg(ffplay)가 없어 소리를 들을 수 없습니다")
+        self.start, self.length = start, length
+        self.position: float | None = None
+        try:
+            self.process = subprocess.Popen(
+                [tool, "-nodisp", "-autoexit", "-stats", "-loglevel", "info", "-ss", f"{start:.3f}",
+                 "-t", f"{length:.3f}", str(path)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=_NO_WINDOW)
+        except OSError as error:
+            raise RuntimeError(BLOCKED) from error
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self) -> None:
+        """ffplay가 줄마다 적는 '12.34 M-A: ...'에서 현재 위치를 읽는다."""
+        buffer = b""
+        while chunk := self.process.stderr.read(1):
+            if chunk in b"\r\n":
+                found = re.match(r"\s*(-?\d+\.\d+)\s+(?:M-A|A-V|M-V)", buffer.decode("utf-8", "ignore"))
+                if found:
+                    self.position = float(found[1])
+                buffer = b""
+            else:
+                buffer += chunk
+
+    @property
+    def running(self) -> bool:
+        return self.process.poll() is None
+
+    def stop(self) -> None:
+        if self.running:
+            self.process.terminate()

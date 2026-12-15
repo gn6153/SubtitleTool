@@ -25,8 +25,12 @@ focus = "#5fd3ee"
 row_selected = "#23466b"
 warn_bg, err_bg = "#2d2112", "#331519"
 amber = "#e8b04a"
+confirm_bg, confirm_border, confirm_text = "#12331f", "#3f9a5d", "#c9f4d6"
+band = "#1f3a52"
+amber_band = "#4a3a14"
+band_edge = "#4a86b4"
 
-window = (1400, 860)
+window = (1400, 1060)
 minimum_window = (1280, 720)
 card_pad = (12, 5)
 control_h = 30
@@ -130,6 +134,21 @@ def install(root: tk.Tk) -> None:
         ("Radiobutton.label", {"sticky": "nswe"})]})])
     style.map("Chip.TRadiobutton", background=[("selected", surface_pick), ("active", surface_hover)],
               foreground=[("selected", text)])
+    # 보기 전환: 선택된 쪽을 청록색으로 채워 필터임을 드러낸다.
+    style.configure("Seg.TRadiobutton", padding=(14, 5), background=surface, foreground=text_sub,
+                    indicatorsize=0, borderwidth=0)
+    # 키보드로 옮겨 다닐 때 보이도록 초점 테두리를 둔다. 선택된(청록) 칸에서는 어두운 테두리로 바꾼다.
+    style.layout("Seg.TRadiobutton", [("Radiobutton.padding", {"sticky": "nswe", "children": [
+        ("Radiobutton.focus", {"sticky": "nswe", "children": [
+            ("Radiobutton.label", {"sticky": "nswe"})]})]})])
+    style.configure("Seg.TRadiobutton", focuscolor=focus, focusthickness=2)
+    style.map("Seg.TRadiobutton", background=[("selected", focus), ("active", surface_hover)],
+              foreground=[("selected", bg)], focuscolor=[("selected", bg)])
+    style.configure("Confirm.TButton", background=confirm_bg, foreground=confirm_text, bordercolor=confirm_border,
+                    font="font_bold", padding=(14, padding + 1))
+    style.map("Confirm.TButton", background=[("disabled", surface_hover), ("pressed", "#0d2817"), ("active", "#194a2c")],
+              foreground=[("disabled", text_mute)], bordercolor=[("focus", focus), ("disabled", ctl_border)])
+    style.configure("Now.TLabel", font="font_heading", foreground=focus)
     style.configure("TScrollbar", background=surface_pick, troughcolor=surface_inset, arrowcolor=text)
     style.map("TScrollbar", background=[("active", secondary_hover)])
     style.configure("Horizontal.TProgressbar", background=primary, troughcolor=surface_inset,

@@ -8,6 +8,8 @@ from pathlib import Path
 from tkinter import filedialog, messagebox
 
 from .. import media
+from . import dialogs, theme
+from .workspace import CONFIRM
 from ..core.document import free_name
 from ..draft.cuts import Frames
 
@@ -75,7 +77,9 @@ class EditorActions:
         self.document = None
         self.video = None
         self.video_path: Path | None = None
-        self.player = None
+        self.playback: media.Playback | None = None
+        self.strip_data: dict | None = None   # 듣기 막대에 그릴 구간 {lo, hi, bands, marks}
+        self.confirmed: set[int] = set()      # 확인 완료를 누른 행(이번 작업 동안만 기억한다)
         self.current: int | None = None  # 편집 중인 행 번호
         self.loaded = ("",) * len(self.fields)  # 편집 칸에 채운 값
         self.items: dict[str, tuple] = {}
@@ -84,8 +88,9 @@ class EditorActions:
     def _connect_editor(self, commands: dict):
         for label, command in {
             "되돌리기": self.undo, "▲ 이전": lambda: self.move(-1), "▼ 다음": lambda: self.move(1),
-            "▶ 구간 듣기": self.listen, "여기서 행 나누기": self.split_row, "아래와 합치기": self.merge_row,
-            "행 추가": self.add_row, "행 삭제": self.delete_row, "▲": lambda: self.find_step(-1),
+            "▶ 구간 듣기": self.toggle_listen, "커서 위치에서 나누기": self.split_row,
+            "아래 행과 합치기": self.merge_row, "아래에 행 추가": self.add_row, "행 삭제": self.delete_row,
+            CONFIRM: self.confirm, "▲": lambda: self.find_step(-1),
             "▼": lambda: self.find_step(1), "바꾸기": self.replace_one, "모두 바꾸기": self.replace_all,
             **commands,
         }.items():
@@ -93,7 +98,7 @@ class EditorActions:
         self.table.bind("<<TreeviewSelect>>", self._selected)
         self.find_entry.bind("<Return>", lambda e: self.find_step(1))
         top = self.winfo_toplevel()
-        for sequence, command in (("<Control-Return>", self.commit_and_next),
+        for sequence, command in (("<Control-Return>", self.confirm),
                                   ("<Control-Up>", lambda: self.move(-1)), ("<Control-Down>", lambda: self.move(1)),
                                   ("<Control-f>", self.find_entry.focus_set),
                                   ("<Control-h>", self.replace_entry.focus_set)):
@@ -106,6 +111,8 @@ class EditorActions:
             self.shortcuts.append(sequence)
         top.bind("<Control-z>", self._undo_key)
         self.shortcuts.append("<Control-z>")
+        self.strip.bind("<Button-1>", self._strip_click)
+        self.strip.bind("<Configure>", lambda e: self._draw_strip())
 
     def destroy(self):
         self._stop()
@@ -166,10 +173,51 @@ class EditorActions:
         self.table.selection_set(())
         self.refresh(select=number)
 
-    def commit_and_next(self):
+    # --- 확인 ---------------------------------------------------------------
+    def is_pending(self, number: int) -> bool:
+        """확인할 것이 남은 행인가. 화면이 정한다."""
+        raise NotImplementedError
+
+    def can_confirm(self, number: int) -> bool:
+        return True
+
+    def visible_numbers(self) -> list[int]:
+        """지금 표에 보이는 행 번호(중복 없이, 표의 순서대로)."""
+        seen = []
+        for item in self.table.get_children():
+            number = self.items[item][0]
+            if number not in seen:
+                seen.append(number)
+        return seen
+
+    def confirm(self):
+        """이 행을 확인한 것으로 하고 다음 확인할 행으로 넘어간다."""
+        if not self.document or self.current is None:
+            self.say("먼저 행을 선택하세요.")
+            return
         self.commit()
-        self.refresh()
-        self.move(1)
+        number = self.current
+        self._stop()
+        if self.is_pending(number):
+            if not self.can_confirm(number):
+                return
+            self.confirmed.add(number)
+        self.resolved(number)
+
+    def resolved(self, number: int):
+        """number 행을 처리한 뒤, 이 아래에서 확인할 행으로 간다. 없으면 바로 다음 행으로 간다."""
+        before = self.visible_numbers()
+        self.refresh(select=number)  # 확인 표시가 표에 반영되도록 다시 만든다
+        shown = self.visible_numbers()
+        later = [n for n in (before[before.index(number) + 1:] if number in before else []) if n in shown]
+        pending = [n for n in later if self.is_pending(n)]
+        target = (pending or later or [number])[0]
+        self.table.selection_set(())
+        self.refresh(select=target)
+        if not pending:
+            left = any(self.is_pending(n.number) for n in self.document.rows)
+            self.say("이 아래에는 확인할 항목이 없습니다. 위쪽에 남은 항목이 있습니다." if left
+                     else "확인할 항목을 모두 확인했습니다.")
 
     def undo(self):
         if not self.document:
@@ -262,20 +310,112 @@ class EditorActions:
         self.refresh(select=number)
         self.say(f"{count}곳을 바꿨습니다." if count else "찾는 말이 없습니다.")
 
-    # --- 듣기와 저장 ---------------------------------------------------------
+    # --- 듣기 ---------------------------------------------------------------
+    def listen_range(self, number: int) -> tuple[float, float] | None:
+        """행의 듣기 구간(영상 기준 초). 화면이 정한다."""
+        raise NotImplementedError
+
+    def strip_for(self, number: int) -> dict | None:
+        """듣기 막대 내용. 기본은 듣기 구간 하나."""
+        found = self.listen_range(number)
+        if not found:
+            return None
+        return {"lo": found[0], "hi": found[1], "bands": [(found[0], found[1], theme.band)], "marks": [],
+                "info": f"듣기 구간 {self.format_seconds(found[0])} – {self.format_seconds(found[1])}"}
+
+    def format_seconds(self, seconds: float) -> str:
+        raise NotImplementedError
+
+    def _update_strip(self):
+        self.strip_data = self.strip_for(self.current) if self.document and self.current is not None else None
+        self._draw_strip()
+
+    def toggle_listen(self):
+        if self.playback and self.playback.running:
+            self._stop()
+            return
+        found = self.listen_range(self.current) if self.current is not None else None
+        if not found:
+            self.say("시각이 있는 행을 선택하세요.")
+            return
+        self._play(*found)
+
     def _stop(self):
-        if getattr(self, "player", None) and self.player.poll() is None:
-            self.player.terminate()
+        playback = getattr(self, "playback", None)
+        if playback:
+            playback.stop()
+        self.playback = None
+        if hasattr(self, "buttons") and "▶ 구간 듣기" in self.buttons:
+            self.buttons["▶ 구간 듣기"].configure(text="▶ 구간 듣기")
+            self.strip_now.configure(text="")
+            self._draw_strip()
 
     def _play(self, start: float, end: float):
+        """앞뒤 여유 없이 start~end만 재생한다."""
         if not self.video_path or not self.video.has_audio:
             self.say("음성이 있는 영상을 먼저 선택하세요.")
             return
         self._stop()
         try:
-            self.player = media.play(self.video_path, max(0, start - 0.2), end - start + 0.4)
+            self.playback = media.Playback(self.video_path, max(0.0, start), max(end - start, 0.3))
         except RuntimeError as error:
             self.say(str(error))
+            return
+        self.buttons["▶ 구간 듣기"].configure(text="■ 정지")
+        self._play_tick()
+
+    def _play_tick(self):
+        playback = self.playback
+        if not playback:
+            return
+        if not playback.running:
+            self._stop()
+            return
+        position = playback.position if playback.position is not None else playback.start
+        self.strip_now.configure(text=self.format_seconds(position))
+        self._draw_strip(position)
+        self._later(80, self._play_tick)
+
+    def _draw_strip(self, position: float | None = None):
+        bar = self.strip
+        bar.delete("all")
+        data = self.strip_data
+        if not data:
+            self.strip_info.configure(text="행을 고르면 듣기 구간이 여기에 표시됩니다")
+            return
+        width = max(bar.winfo_width(), 120)
+        low, high = data["lo"], max(data["hi"], data["lo"] + 0.1)
+        edge = 12
+
+        def x(seconds):
+            return edge + (min(max(seconds, low), high) - low) / (high - low) * (width - 2 * edge)
+
+        bar.create_line(edge, 27, width - edge, 27, fill=theme.line, width=3)
+        for a, b, color in data["bands"]:
+            bar.create_rectangle(x(a), 21, max(x(b), x(a) + 3), 33, fill=color, outline=theme.band_edge)
+        for seconds, color, label, above in data["marks"]:
+            bar.create_line(x(seconds), 14, x(seconds), 40, fill=color, width=2)
+            anchor_x = min(max(x(seconds), 70), width - 70)
+            bar.create_text(anchor_x, 7 if above else 46, text=label, fill=color, font="font_small")
+        if position is not None:
+            bar.create_line(x(position), 12, x(position), 42, fill=theme.focus, width=3)
+        self.strip_info.configure(text=data["info"])
+
+    def _strip_click(self, event):
+        """막대를 누르면 그 지점부터 구간 끝까지 듣는다."""
+        data = self.strip_data
+        if not data or not self.document:
+            return
+        width = max(self.strip.winfo_width(), 120)
+        edge = 12
+        share = min(max((event.x - edge) / (width - 2 * edge), 0), 1)
+        start = data["lo"] + share * (data["hi"] - data["lo"])
+        self._play(start, data["hi"])
+
+    # --- 저장 ---------------------------------------------------------------
+    def saved(self, what: str, path: Path):
+        self.say(f"저장했습니다: {path}")
+        dialogs.saved(self, what, path)
 
     def _ask_new_file(self, default: Path, kind: str) -> Path | None:
         default = free_name(default)
