@@ -247,8 +247,8 @@ class ReviewLayout(Workspace):
 
 class SubtitleLayout(ReviewLayout):
     title = "자막 만들기"
-    columns = (("번호", 46, False), ("시작", 100, False), ("캐릭터", 90, False), ("자막", 300, True),
-               ("음성 차이", 76, False), ("확인", 150, False))
+    columns = (("번호", 46, False), ("시작", 100, False), ("캐릭터", 90, False), ("자막", 240, True),
+               ("음성 차이", 76, False), ("확인", 230, False))
     chips = ("전체", "싱크 차이", "확인 필요")
     file_chips = (("대본 선택", "script_info"), ("영상 선택", "video_info"))
     file_actions = (("SRT 저장", "Primary.TButton"), ("XLSX로 저장", "TButton"),

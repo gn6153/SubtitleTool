@@ -1,6 +1,6 @@
 """화면의 컷 번호를 Windows 내장 OCR로 읽는다.
 
-좌상단 번호를 읽고, 없으면 상단 가운데 파일명에서 읽는다. 둘이 다르면 파일명을 쓰고 표시한다.
+좌상단 번호를 읽고, 없으면 상단 가운데 파일명(에피소드 3자리 + 컷 4자리 + 단계명, 단계명은 무엇이든)에서 읽는다. 둘이 다르면 파일명을 쓰고 표시한다.
 다른 위치의 숫자(프레임 카운터 등)는 읽지 않고, 읽지 못하면 비워 둔다.
 """
 import re
@@ -9,7 +9,7 @@ import av
 import numpy as np
 
 _TOP_LEFT = re.compile(r"^\s*(\d{4})(\s*[A-Za-z]{2,5})?\s*$")
-_FILENAME = re.compile(r"\d{3}[ _]+(\d{4})[ _]+an", re.I)
+_FILENAME = re.compile(r"(?<!\d)\d{3}[ _]+(\d{4})(?!\d)")
 
 
 class Frames:

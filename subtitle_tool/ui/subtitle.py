@@ -205,13 +205,15 @@ class SubtitleScreen(Analysis, StillView, EditorActions, SubtitleLayout):
         mode = self.show.get()
         self.table.delete(*self.table.get_children())
         self.items = {}
+        listed = set()  # 긴 대사가 두 자막으로 나뉘어도 싱크 차이 목록에는 한 번만 보인다
         for position, cue in enumerate(self.cues, 1):
             if mode == "확인 필요" and not cue.issues:
                 continue
             level = "err" if any(i.level == ERROR for i in cue.issues) else "warn" if cue.issues else ""
             for number in cue.rows:
-                if mode == "싱크 차이" and number not in flagged:
+                if mode == "싱크 차이" and (number not in flagged or number in listed):
                     continue
+                listed.add(number)
                 row = rows[number]
                 # 같은 시각의 행이 한 자막이 되면, 편집할 수 있게 행마다 한 줄씩 보여 준다.
                 shown = cue.text if len(cue.rows) == 1 else " / ".join(

@@ -59,6 +59,10 @@ def test_cut_choice():
     assert cuts.choose(None, name) == ("0010", "")
     assert cuts.choose(cuts._TOP_LEFT.match("1710 Bank"), None) == ("1710 Bank", "")
     assert cuts.choose(None, None) == ("", "")
+    # 단계명이 anm이 아닌 영상(레이아웃 등)과, OCR이 밑줄을 다른 글자로 읽은 경우도 컷 번호를 읽는다
+    layout = cuts._FILENAME.search("180 0150」ay_defauIt_v001")
+    assert cuts.choose(None, layout) == ("0150", "")
+    assert cuts._FILENAME.search("1800150 lay") is None
 
 
 def make_document():
