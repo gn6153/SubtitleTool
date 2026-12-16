@@ -355,11 +355,13 @@ class ReviewLayout(Workspace):
         pane.pack(side="top", fill="both", expand=True)
         body = pane.inner
 
-        def buttons(host, labels, **pack):
+        def buttons(host, labels, weights=None, **pack):
             row = ttk.Frame(host, style="Card.TFrame")
             row.pack(fill="x", **pack)
             for column, label in enumerate(labels):
-                row.columnconfigure(column, weight=1, uniform="row")
+                # 가운데 단추는 "❚❚ 일시정지"처럼 글자가 길어 더 넓게 준다
+                row.columnconfigure(column, weight=(weights or (1,) * len(labels))[column],
+                                    uniform="row" if weights is None else "")
                 self.button(row, label, "Row.TButton" if label in ROW_ICONS else "TButton").grid(
                     row=0, column=column, sticky="ew", padx=(0 if not column else 6, 0))
 
@@ -373,7 +375,7 @@ class ReviewLayout(Workspace):
         self.still.pack(fill="x")
         # 구간 듣기: 막대와 재생 위치, 지금 들리는 타임코드
         self.listen_card, listen = self._card(body, "구간 듣기", "head")
-        buttons(listen, ("▲ 이전", "▶ 구간 듣기", "▼ 다음"))
+        buttons(listen, ("▲ 이전", "▶ 구간 듣기", "▼ 다음"), weights=(2, 3, 2))
         self._strip(listen)
         # 작업별 칸: 대사 비교 / 싱크 확인, 그리고 시각·캐릭터 입력
         _, middle = self._card(body, self.middle_title, self.middle_icon)
