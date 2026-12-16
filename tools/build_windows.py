@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 NAME = "SubtitleTool"
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
+from collect_licenses import collect as collect_licenses  # noqa: E402
 from fetch_ffmpeg import fetch  # noqa: E402
 from fetch_model import fetch as fetch_model  # noqa: E402
 from subtitle_tool import __version__  # noqa: E402
@@ -60,6 +61,10 @@ def main() -> None:
     ], cwd=ROOT, env=build_environment(work), check=True)
     shutil.copytree(ffmpeg, release / NAME / "ffmpeg", ignore=shutil.ignore_patterns("version.txt"))
     shutil.copytree(model, release / NAME / "models" / model.name, ignore=shutil.ignore_patterns(".cache"))
+    # 라이선스 고지(THIRD_PARTY_NOTICES.txt)와 전문(licenses/)을 ZIP에 함께 넣는다. 목록이 없으면 빌드를 멈춘다.
+    shutil.copyfile(ROOT / "THIRD_PARTY_NOTICES.txt", release / NAME / "THIRD_PARTY_NOTICES.txt")
+    if not collect_licenses(release / NAME).is_file():
+        raise SystemExit("라이선스 목록을 만들지 못했습니다.")
     check(release / NAME / f"{NAME}.exe")
     shutil.copyfile(ROOT / "설치안내.txt", release / NAME / "설치안내.txt")
     print(shutil.make_archive(str(release / f"{NAME}-{__version__}"), "zip", release, NAME))

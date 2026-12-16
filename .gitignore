@@ -16,3 +16,9 @@ __pycache__/
 .venv/
 build/
 dist/
+
+# 시안 원본과 로컬 점검 목록은 저장소에 올리지 않는다
+/design/
+public-check.local.txt
+*.local.txt
+*.local.json

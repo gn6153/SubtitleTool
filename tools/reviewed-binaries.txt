@@ -1,0 +1,10 @@
+# Binary files a person has reviewed and approved for the public repository.
+# Format: <SHA-256>  <path>. The check matches the hash, so changed content is blocked again.
+# Add a line only after looking at the file and its metadata for company or personal information.
+# subtitle_tool/ui/icon.ico: app icon (user-supplied). Image data only, no text metadata; artwork shown a generic speech bubble (checked 2026-12-16).
+# Origin/authorship of the artwork is recorded as 'user-supplied; confirm' in THIRD_PARTY_NOTICES.txt.
+fbb5ff3509063e4c3df797ee8f452c85bf767142a38cdbc1b3647427d6ee2c9a  subtitle_tool/ui/icon.ico
+# Earlier icon (history only, commit aa3fa92): generic waveform-on-navy artwork, no text metadata (checked 2026-12-16).
+07fda4434418492c6dabf478bd37868d6a7ba2b8008ea3ce6c8897672107e275  subtitle_tool/ui/icon.ico
+# Confirmed false positive: icons.py (base64 image data) in committed history; the base64 text matches the UNC pattern. Content checked 2026-12-16.
+f950c3fb942e8ec6d18d52cb4b5849726c6b32f6894171b4f0c4761d8cb67f32  subtitle_tool/ui/icons.py
