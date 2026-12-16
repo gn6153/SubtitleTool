@@ -76,6 +76,17 @@ def reviewed_binaries():
     return frozenset(parts[0].casefold() for parts in lines)
 
 
+def reviewed_history():
+    """(SHA-256, path) pairs of already-published, reviewed files listed in tools/reviewed-history.txt.
+    Used only by the history check; current files and new commits are not exempted."""
+    listing = ROOT / "tools" / "reviewed-history.txt"
+    if not listing.is_file():
+        return frozenset()
+    pairs = (line.split(None, 1) for line in listing.read_text(encoding="utf-8-sig").splitlines()
+             if line.strip() and not line.lstrip().startswith("#"))
+    return frozenset((p[0].casefold(), p[1].strip()) for p in pairs if len(p) == 2)
+
+
 def normalized(text):
     return re.sub(r"[\\/]+", "/", text).casefold()
 
@@ -140,8 +151,13 @@ def main():
         ignored = set(records(git("check-ignore", "--no-index", "-z", "--stdin", data=path_bytes, allowed=(0, 1)))) if candidates else set()
         count = 0
         for label, path, object_id in candidates:
-            findings = (("0: ignored file must stay local",) if path in ignored
-                        else content_findings(path, read_file(path, object_id), markers))
+            if path in ignored:
+                # only in history mode, and only for a path+hash a person reviewed in reviewed-history.txt
+                reviewed = (mode == "history" and
+                            (hashlib.sha256(read_file(path, object_id)).hexdigest(), path) in reviewed_history())
+                findings = () if reviewed else ("0: ignored file must stay local",)
+            else:
+                findings = content_findings(path, read_file(path, object_id), markers)
             for finding in findings:
                 print(f"{label!r} — {finding}", file=sys.stderr)
                 count += 1
