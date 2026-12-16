@@ -22,3 +22,7 @@ dist/
 public-check.local.txt
 *.local.txt
 *.local.json
+
+# 상세 제3자 고지(사내 배포 관리용)는 로컬과 사내용 ZIP에만 둔다
+/THIRD_PARTY_NOTICES.txt
+/licenses/third_party/
