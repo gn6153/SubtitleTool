@@ -1,4 +1,4 @@
-"""어두운 남색 바탕의 화면 모양. 색과 글꼴은 여기에서만 정한다.
+"""검정 바탕에 빨강을 주 색으로 쓰는 화면 모양(앱 아이콘의 색). 색과 글꼴은 여기에서만 정한다.
 
 글꼴은 설치돼 있으면 쓰고 없으면 Windows 기본 글꼴을 쓴다. 외부 파일에 기대지 않아
 설치 배포본에서도 같은 코드로 동작한다.
@@ -7,23 +7,27 @@ import ctypes
 import tkinter as tk
 from tkinter import font, ttk
 
-bg = "#070f1a"
-surface = "#0e1822"
-surface_inset = "#0a141e"
-surface_hover = "#162231"
-surface_pick = "#1d2733"
-line = "#1e2937"
-ctl_border = "#66788c"
-text = "#f5f8fc"
-text_sub = "#a9b8c7"
-text_mute = "#8798aa"
+bg = "#0c0c0f"
+surface = "#141418"
+surface_inset = "#0f0f12"
+surface_hover = "#1e1e24"
+surface_pick = "#1b1b21"
+line = "#2a2a31"
+ctl_border = "#74747f"
+text = "#f5f5f7"
+text_sub = "#b4b4bd"
+text_mute = "#92929d"
 primary = "#d42a3e"
 primary_hover = "#c0213a"
 primary_pressed = "#a81d31"
-secondary_hover = "#263241"
+secondary_hover = "#2a2a33"
 focus = "#5fd3ee"
-row_selected = "#23466b"
-warn_bg, err_bg, info_bg = "#2d2112", "#331519", "#122b3d"  # 행 배경: 오류(빨강) · 경고(호박) · 참고(파랑)
+row_selected = "#283248"
+warn_bg, err_bg, info_bg = "#2e2412", "#3a1519", "#122536"  # 행 배경: 오류(빨강) · 경고(호박) · 참고(파랑)
+err_text, info_text = "#ff8a96", "#7cc4ee"                 # 같은 뜻의 글자색
+diff_bg, diff_text = "#5a4710", "#ffe9a8"                  # 시나리오와 음성이 다른 낱말
+header = "#1b1b21"                                           # 표 머리글, 카드 제목줄
+card_border = "#3a3a44"
 amber = "#e8b04a"
 confirm_bg, confirm_border, confirm_text = "#12331f", "#3f9a5d", "#c9f4d6"
 band = "#1f3a52"
@@ -149,6 +153,17 @@ def install(root: tk.Tk) -> None:
     style.map("Confirm.TButton", background=[("disabled", surface_hover), ("pressed", "#0d2817"), ("active", "#194a2c")],
               foreground=[("disabled", text_mute)], bordercolor=[("focus", focus), ("disabled", ctl_border)])
     style.configure("Now.TLabel", font="font_heading", foreground=focus)
+    # 위 도구 막대: 테두리 없는 납작한 단추. 아이콘과 글자를 함께 둔다.
+    style.configure("Tool.TButton", background=surface, foreground=text, bordercolor=surface,
+                    padding=(12, padding), borderwidth=1)
+    style.map("Tool.TButton", background=[("disabled", surface), ("pressed", surface_hover), ("active", surface_hover)],
+              foreground=[("disabled", text_mute)], bordercolor=[("focus", focus)])
+    style.configure("Row.TButton", padding=(2, padding))
+    style.configure("Bar.TFrame", background=surface)
+    style.configure("Bar.TLabel", background=surface)
+    style.configure("Panel.TFrame", background=bg)
+    style.configure("Head.TFrame", background=header)
+    style.configure("Head.TLabel", background=header, font="font_bold")
     style.configure("Notice.TLabel", font="font_small", foreground=amber)  # 지나치기 쉬운 주의 안내
     style.configure("TScrollbar", background=surface_pick, troughcolor=surface_inset, arrowcolor=text)
     style.map("TScrollbar", background=[("active", secondary_hover)])
@@ -157,6 +172,6 @@ def install(root: tk.Tk) -> None:
     style.configure("Treeview", background=surface, fieldbackground=surface, foreground=text,
                     rowheight=rowheight, borderwidth=1, relief="flat")
     style.map("Treeview", background=[("selected", row_selected)], foreground=[("selected", text)])
-    style.configure("Treeview.Heading", background=surface_inset, foreground=text_sub,
-                    font="font_small", relief="flat", padding=(6, 4))
+    style.configure("Treeview.Heading", background=header, foreground=text,
+                    font="font_bold", relief="flat", padding=(6, 5))
     style.map("Treeview.Heading", background=[("active", surface_hover)])

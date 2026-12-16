@@ -37,8 +37,8 @@ class DraftScreen(Analysis, StillView, EditorActions, DraftLayout):
     ranges = RANGES
     stage_of = staticmethod(stage_of)
 
-    def __init__(self, master):
-        super().__init__(master)
+    def __init__(self, master, toolbar=None):
+        super().__init__(master, toolbar)
         self._init_editor()
         self._init_analysis()
         self._init_still()
@@ -184,11 +184,12 @@ class DraftScreen(Analysis, StillView, EditorActions, DraftLayout):
     def _show_source(self, row):
         """본문에 넣을 수 있는 두 출처를 따로 보여 준다."""
         scenario = self.scenario_of(row) if row else ""
-        if row and row.sources:
-            self.scenario_text.configure(text=scenario)
+        heard = row.heard if row else ""
+        if row and row.sources:  # 서로 다른 낱말에 표시한다
+            self.scenario_text.show(scenario, heard)
         else:
-            self.scenario_text.configure(text="시나리오에 없는 말" if row else "—")
-        self.heard_text.configure(text=row.heard if row and row.heard else "인식한 말 없음" if row else "—")
+            self.scenario_text.show("시나리오에 없는 말" if row else "—")
+        self.heard_text.show(heard or "인식한 말 없음" if row else "—", scenario if row and row.sources and heard else "")
         for key, value in (("시나리오 넣기", scenario), ("음성 넣기", row.heard if row else "")):
             self.buttons[key].state(["!disabled" if value else "disabled"])
 

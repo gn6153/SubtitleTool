@@ -69,8 +69,9 @@ def test_screen_flags_applies_and_undoes(tmp_path, monkeypatch):
 
         screen.finished(words)
         root.update()
-        diffs = [screen.table.item(i, "values")[4] for i in screen.table.get_children()]
-        assert diffs == ["+1.5", "+0.2", "—"]
+        values = [screen.table.item(i, "values") for i in screen.table.get_children()]
+        assert [v[5] for v in values] == ["+1.5", "+0.2", "—"]  # 차이(초)
+        assert values[0][4].startswith("00:00:06,") and values[2][4] == "—"  # 음성 시각
         assert screen.filters["싱크 차이"].cget("text") == "싱크 차이 1"
         assert "00:00:06,500" in screen.sync_text.cget("text") and "1.5초" in screen.sync_text.cget("text")
 

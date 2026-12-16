@@ -3,9 +3,10 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import ttk
 
-from . import theme
+from . import icons, theme
 from .draft import DraftScreen
 from .subtitle import SubtitleScreen
+from .workspace import picture
 
 SCREENS = (
     (DraftScreen, "영상 + 시나리오 → 검수용 XLSX"),
@@ -33,11 +34,19 @@ class App:
         self.root = root
         theme.install(root)
         self.current: ttk.Frame | None = None
-        self.header = ttk.Frame(root, style="App.TFrame", padding=(14, 10, 14, 0))
+        # 머리줄: 앱 아이콘과 화면 이름, 그 옆에 화면별 도구 단추가 놓인다.
+        self.header = ttk.Frame(root, style="Bar.TFrame", padding=(14, 8, 14, 8))
         self.header.pack(fill="x")
-        self.home = ttk.Button(self.header, text="← 처음으로", command=self.show_start)
-        self.name = ttk.Label(self.header, style="Title.App.TLabel")
-        self.name.pack(side="left")
+        tk.Frame(root, height=1, background=theme.line).pack(fill="x")
+        self.logo = tk.PhotoImage(master=root, data=icons.LOGO)
+        ttk.Label(self.header, image=self.logo, style="Bar.TLabel").pack(side="left", padx=(0, 10))
+        self.name = ttk.Label(self.header, style="Bar.TLabel", font="font_title")
+        self.name.pack(side="left", padx=(0, 18))
+        self.home = ttk.Button(self.header, text="처음으로", style="Tool.TButton", command=self.show_start,
+                               image=picture(root, "back", "gray", 18), compound="left")
+        self.toolbar = ttk.Frame(self.header, style="Bar.TFrame")
+        self.toolbar.pack(side="left", fill="x", expand=True)
+        self.home.lift()  # 막대 안에 놓일 때 막대 뒤에 가려지지 않게 한다
         self.show_start()
         root.protocol("WM_DELETE_WINDOW", self.close)
 
@@ -48,6 +57,12 @@ class App:
     def close(self) -> None:
         if self._can_leave():
             self.root.destroy()
+
+    def _clear_toolbar(self) -> None:
+        """앞 화면의 도구 단추를 치운다(처음으로는 남긴다)."""
+        for widget in self.toolbar.winfo_children():
+            if widget is not self.home:
+                widget.destroy()
 
     def _replace(self, frame: ttk.Frame, title: str) -> None:
         if self.current is not None:
@@ -70,13 +85,15 @@ class App:
             ttk.Label(card, text=hint, style="Meta.TLabel").pack(pady=(4, 14))
             self.start_buttons.append(button)
         self.home.pack_forget()
+        self._clear_toolbar()
         self._replace(frame, "SubtitleTool")
         frame.pack(fill="both", expand=True)
 
     def open(self, screen) -> None:
-        frame = screen(self.root)
+        self._clear_toolbar()
+        frame = screen(self.root, self.toolbar)
         self._replace(frame, screen.title)
-        self.home.pack(side="right")
+        self.home.pack(in_=self.toolbar, side="right", padx=(8, 0))  # 화면의 저장 단추 왼쪽에 놓인다
         frame.pack(fill="both", expand=True)
 
 

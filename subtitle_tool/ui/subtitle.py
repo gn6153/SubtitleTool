@@ -34,8 +34,8 @@ class SubtitleScreen(Analysis, StillView, EditorActions, SubtitleLayout):
     stage_of = staticmethod(stage_of)
     failure_title = "싱크를 확인하지 못했습니다"
 
-    def __init__(self, master):
-        super().__init__(master)
+    def __init__(self, master, toolbar=None):
+        super().__init__(master, toolbar)
         self._init_editor()
         self._init_analysis()
         self._init_still()
@@ -169,7 +169,7 @@ class SubtitleScreen(Analysis, StillView, EditorActions, SubtitleLayout):
             hangul = sum("가" <= c <= "힣" for c in text)
             self.language.set("한글" if hangul > len(text) * 0.2 else "영문")
             self._reset_sync()
-        self.script_info.configure(text=f"{path.name}\n대사 {len(document.rows)}행 · {self.language.get()}")
+        self.script_info.configure(text=f"{path.name}  ·  대사 {len(document.rows)}행 · {self.language.get()}")
         self.refresh()
         self.say(f"{path.name} · 대사 {len(document.rows)}행을 읽었습니다.")
 
@@ -198,7 +198,7 @@ class SubtitleScreen(Analysis, StillView, EditorActions, SubtitleLayout):
             messagebox.showerror("영상을 읽을 수 없습니다", str(error), parent=self)
             return
         self.video, self.video_path = video, path
-        self.video_info.configure(text=f"{path.name}\n{video.describe()}")
+        self.video_info.configure(text=f"{path.name}  ·  {video.describe()}")
         self._reset_sync()
         self.refresh()
 
@@ -265,7 +265,7 @@ class SubtitleScreen(Analysis, StillView, EditorActions, SubtitleLayout):
                 item = self.table.insert("", "end", tags=(level or ("done" if done else ""),), values=(
                     position, srt_time(cue.start) if cue.start is not None else "—",
                     normalize_character(row.character), shown.replace("\n", " ⏎ "),
-                    self._diff_text(number, rows),
+                    self._voice_time(number), self._diff_text(number, rows),
                     "✓ 확인함" if done else "● " + ", ".join(notes) if notes else ""))
                 self.items[item] = (number, cue)
         errors = sum(any(i.level == ERROR for i in c.issues) for c in self.cues)
@@ -371,6 +371,13 @@ class SubtitleScreen(Analysis, StillView, EditorActions, SubtitleLayout):
     def _flagged(self, number, rows) -> bool:
         delta = self._delta(number, rows) if self.analyzed else None
         return delta is not None and abs(delta) >= SYNC_LIMIT and number not in self.confirmed
+
+    def _voice_time(self, number) -> str:
+        """음성에서 찾은 시작 시각. 분석 전이나 찾지 못했으면 비운다."""
+        if not self.analyzed:
+            return ""
+        voice = self.voice.get(number)
+        return "—" if voice is None else srt_time(voice)
 
     def _diff_text(self, number, rows) -> str:
         if not self.analyzed:

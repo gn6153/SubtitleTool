@@ -92,8 +92,8 @@ class EditorActions:
     def _connect_editor(self, commands: dict):
         for label, command in {
             "되돌리기": self.undo, "▲ 이전": lambda: self.move(-1), "▼ 다음": lambda: self.move(1),
-            "▶ 구간 듣기": self.toggle_listen, "커서 위치에서 나누기": self.split_row,
-            "아래 행과 합치기": self.merge_row, "아래에 행 추가": self.add_row, "행 삭제": self.delete_row,
+            "▶ 구간 듣기": self.toggle_listen, "나누기": self.split_row,
+            "합치기": self.merge_row, "행 추가": self.add_row, "행 삭제": self.delete_row,
             CONFIRM: self.confirm, "▲": lambda: self.find_step(-1),
             "▼": lambda: self.find_step(1), "바꾸기": self.replace_one, "모두 바꾸기": self.replace_all,
             **commands,

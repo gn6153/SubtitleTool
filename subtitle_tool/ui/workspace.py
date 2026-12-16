@@ -3,9 +3,18 @@ import tkinter as tk
 from tkinter import ttk
 
 from ..core.cues import PRESETS
-from . import theme
+from . import icons, theme
 
 NOT_READY = "아직 연결하지 않은 기능입니다."
+# 단추에 붙는 아이콘: 이름 → (그림, 색). 빨간 주 단추가 될 수 있는 것은 흰색을 쓴다.
+BUTTON_ICONS = {
+    "영상 선택": ("folder", "gray"), "대본 선택": ("folder", "gray"), "시나리오 선택": ("doc", "gray"),
+    "분석 시작": ("play", "white"), "XLSX 불러오기": ("up", "gray"), "XLSX 저장": ("down", "white"),
+    "SRT 저장": ("down", "white"), "음성으로 싱크 확인": ("wave", "gray"), "설정 ▾": ("gear", "gray"),
+    "처음으로": ("back", "gray"),
+}
+ROW_ICONS = {"나누기": "cut", "합치기": "merge", "행 추가": "plus", "행 삭제": "trash"}
+INFO_NAMES = {"영상 선택": "영상", "대본 선택": "대본", "시나리오 선택": "시나리오"}
 CONFIRM = "✓ 확인 완료 · 다음 항목  (Ctrl+Enter)"
 
 
@@ -37,15 +46,24 @@ class DefaultEntry(ttk.Entry):
         return self.default if self.empty else self.get().strip()
 
 
+def picture(widget, name, color, size):
+    """아이콘 그림. 위젯이 살아 있는 동안 그림이 지워지지 않게 위젯에 붙여 둔다."""
+    store = widget.__dict__.setdefault("_pictures", {})
+    key = (name, color, size)
+    if key not in store:
+        store[key] = tk.PhotoImage(master=widget, data=icons.DATA[key])
+    return store[key]
+
+
 class ScrollPane(ttk.Frame):
     """내용이 넘칠 때만 세로 스크롤 막대가 생기는 칸. 안쪽 칸은 inner에 채운다."""
 
     def __init__(self, master, width):
-        super().__init__(master, style="Card.TFrame")
-        self.canvas = tk.Canvas(self, width=width, height=1, background=theme.surface, highlightthickness=0)
+        super().__init__(master, style="Panel.TFrame")
+        self.canvas = tk.Canvas(self, width=width, height=1, background=theme.bg, highlightthickness=0)
         self.bar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=self.bar.set)
-        self.inner = ttk.Frame(self.canvas, style="Card.TFrame")
+        self.inner = ttk.Frame(self.canvas, style="Panel.TFrame")
         self.window = self.canvas.create_window(0, 0, window=self.inner, anchor="nw")
         self.canvas.pack(side="left", fill="both", expand=True)
         self.inner.bind("<Configure>", lambda e: self._fit())
@@ -71,6 +89,66 @@ class ScrollPane(ttk.Frame):
         self.canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
 
 
+class DiffText(tk.Text):
+    """시나리오·음성 인식 문구를 보여 주는 읽기 전용 칸. 상대와 다른 낱말에 표시를 한다."""
+
+    def __init__(self, master):
+        super().__init__(master, height=1, width=1, wrap="word", font="font_body", background=theme.surface,
+                         foreground=theme.text, relief="flat", borderwidth=0, highlightthickness=0, padx=0, pady=0,
+                         cursor="arrow", takefocus=0, state="disabled")
+        self.tag_configure("diff", background=theme.diff_bg, foreground=theme.diff_text, underline=True)
+        self._text = ""
+        self._width = 0
+        self.bind("<Configure>", self._resized)  # 폭이 정해진 뒤에 줄 수를 맞춘다
+
+    @staticmethod
+    def _plain(word: str) -> str:
+        return "".join(c for c in word if c.isalnum())
+
+    def show(self, text: str, other: str = "") -> None:
+        """text를 보여 주고, other에 없는 낱말(띄어쓰기·문장부호는 무시)을 표시한다."""
+        import difflib
+
+        self._text = text
+        words = text.split(" ")
+        marked = set()
+        if other and text and other != text:
+            mine, theirs = [self._plain(w) for w in words], [self._plain(w) for w in other.split()]
+            for tag, i1, i2, _j1, _j2 in difflib.SequenceMatcher(None, mine, theirs, autojunk=False).get_opcodes():
+                if tag in ("replace", "delete"):
+                    marked.update(range(i1, i2))
+        self.configure(state="normal")
+        self.delete("1.0", "end")
+        for index, word in enumerate(words):
+            if index:
+                self.insert("end", " ")
+            self.insert("end", word, ("diff",) if index in marked and self._plain(word) else ())
+        self.configure(state="disabled")
+        self.after_idle(self._fit)
+
+    def _resized(self, event) -> None:
+        if event.width != self._width:  # 높이만 바뀐 알림에는 다시 맞추지 않는다(끝없이 되풀이됨)
+            self._width = event.width
+            self._fit()
+
+    def _fit(self) -> None:
+        try:
+            lines = int(self.tk.call(self._w, "count", "-displaylines", "1.0", "end") or 1)
+        except tk.TclError:
+            return
+        wanted = min(max(lines, 1), 4)
+        if int(self.cget("height")) != wanted:
+            super().configure(height=wanted)
+
+    def configure(self, cnf=None, **kw):
+        if "text" in kw:
+            self.show(kw.pop("text"))
+        return super().configure(cnf, **kw) if (cnf or kw) else None
+
+    def cget(self, key):
+        return self._text if key == "text" else super().cget(key)
+
+
 class Workspace(ttk.Frame):
     """표, 찾기 줄, 입력칸을 만드는 공통 조각."""
 
@@ -80,6 +158,11 @@ class Workspace(ttk.Frame):
     def button(self, parent, label, style="TButton"):
         button = self.buttons[label] = ttk.Button(
             parent, text=label, style=style, command=lambda: self.status.set(NOT_READY))
+        if label in BUTTON_ICONS:
+            name, color = BUTTON_ICONS[label]
+            button.configure(image=picture(self, name, color, 18), compound="left")
+        elif label in ROW_ICONS:
+            button.configure(image=picture(self, ROW_ICONS[label], "gray", 16), compound="left")
         return button
 
     def field(self, parent, row, column, label, value="", width=8, values=None):
@@ -142,24 +225,32 @@ class ReviewLayout(Workspace):
 
     title = ""
     chips: tuple = ("전체", "확인 필요")
-    file_chips: tuple = ()      # (단추 이름, 정보 글자를 담을 속성)
-    file_actions: tuple = ()    # 오른쪽부터 놓는 (단추 이름, 모양)
+    file_chips: tuple = ()      # (단추 이름, 정보 글자를 담을 속성): 파일 이름은 막대 아래 한 줄에 보인다
+    tools: tuple = ()           # 위 막대 왼쪽에 놓는 (단추 이름, 모양)
+    file_actions: tuple = ()    # 위 막대 오른쪽 끝에 놓는 (단추 이름, 모양)
+    legend: tuple = ()          # 표 색의 뜻: (글자, 색)
     busy_buttons: tuple = ()    # 분석 중에 막는 단추
     below_buttons: tuple = ("되돌리기",)
     stages: tuple = ()
     progress_title = ""
     text_label = ""
+    middle_title, middle_icon = "", "chat"
+    fields_title = ""
     still_size = (432, 243)
+    still_trim = 0              # 칸이 더 많은 화면은 정지 화면 높이를 줄여 한 화면에 담는다
 
-    def __init__(self, master):
+    def __init__(self, master, toolbar=None):
         ttk.Frame.__init__(self, master, style="App.TFrame", padding=10)
         self.buttons = {}
         self.status = tk.StringVar(master=self, value="파일을 선택하세요.")
         height = self.winfo_screenheight()  # 낮은 화면에서는 편집 칸이 잘리지 않게 줄인다
-        self.still_size = (352, 198) if height >= 1000 else (288, 162)
+        self.still_size = (304, 171 - self.still_trim) if height >= 1000 else (256, 144 - self.still_trim)
         self.columnconfigure(0, weight=1)
         self.rowconfigure(2, weight=1)
-        self._file_bar().grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        # 위 막대는 앱 머리줄에 놓인다. 단독으로 만들면(시험) 화면에 붙이지 않은 막대에 단추를 만든다.
+        self.toolbar = toolbar if toolbar is not None else ttk.Frame(self, style="Bar.TFrame")
+        self._tool_bar(self.toolbar)
+        self._file_line().grid(row=0, column=0, sticky="ew", pady=(0, 8))
         self.settings = self.build_settings()
         if self.settings:
             self.settings.grid(row=1, column=0, sticky="ew", pady=(0, 10))
@@ -175,18 +266,24 @@ class ReviewLayout(Workspace):
         ttk.Label(self, textvariable=self.status, style="Meta.App.TLabel").grid(
             row=3, column=0, sticky="w", pady=(6, 0))
 
-    def _file_bar(self):
-        bar = ttk.Frame(self, style="App.TFrame")
-        for label, attribute in self.file_chips:
-            chip = ttk.Frame(bar, style="Card.TFrame", padding=(4, 4, 10, 4))
-            chip.pack(side="left", padx=(0, 8))
-            self.button(chip, label).pack(side="left", padx=(0, 10))
-            info = ttk.Label(chip, text="선택 안 함", style="Meta.TLabel", justify="left")
-            info.pack(side="left")
-            setattr(self, attribute, info)
+    def _tool_bar(self, bar):
+        """위 막대: 아이콘 단추를 칸막이로 나눠 놓고, 저장 같은 마무리 단추는 오른쪽 끝에 둔다."""
+        for index, (label, style) in enumerate(self.tools):
+            if index:
+                tk.Frame(bar, width=1, height=22, background=theme.line).pack(side="left", padx=2)
+            self.button(bar, label, style).pack(side="left")
         for index, (label, style) in enumerate(self.file_actions):
-            self.button(bar, label, style).pack(side="right", padx=(6 if index else 0, 0))
-        return bar
+            self.button(bar, label, style).pack(side="right", padx=(8 if index else 0, 0))
+
+    def _file_line(self):
+        """고른 파일 이름을 한 줄로 보여 준다."""
+        line = ttk.Frame(self, style="App.TFrame")
+        for label, attribute in self.file_chips:
+            ttk.Label(line, text=INFO_NAMES.get(label, label), style="Meta.App.TLabel").pack(side="left", padx=(0, 6))
+            info = ttk.Label(line, text="선택 안 함", style="App.TLabel")
+            info.pack(side="left", padx=(0, 26))
+            setattr(self, attribute, info)
+        return line
 
     def _list_side(self, parent):
         side = ttk.Frame(parent, style="App.TFrame")
@@ -207,6 +304,9 @@ class ReviewLayout(Workspace):
         self.show.trace_add("write", lambda *_: self._render_filters())
         self.summary = ttk.Label(chips, text="", style="Meta.App.TLabel")
         self.summary.pack(side="right")
+        for words, color in reversed(self.legend):  # 행 색의 뜻. 색만으로 알리지 않고 사유 글자도 함께 보인다.
+            ttk.Label(chips, text=words, style="Meta.App.TLabel").pack(side="right", padx=(0, 12))
+            ttk.Label(chips, text="■", style="Meta.App.TLabel", foreground=color).pack(side="right", padx=(0, 3))
         self._find_bar(side).grid(row=1, column=0, sticky="ew", pady=6)
         self._table(side).grid(row=2, column=0, sticky="nsew")
         below = ttk.Frame(side, style="App.TFrame")
@@ -228,43 +328,68 @@ class ReviewLayout(Workspace):
             chip.configure(text=("● " if self.show.get() == name else "") + name
                            + ("" if number is None else f" {number}"))
 
+    def _card(self, parent, title, icon, last=False):
+        """제목줄(빨간 막대 + 아이콘 + 이름)이 달린 칸. 안쪽 칸을 돌려준다."""
+        box = tk.Frame(parent, background=theme.card_border, padx=1, pady=1)
+        box.pack(fill="x", pady=(0, 0 if last else 8))
+        inner = ttk.Frame(box, style="Card.TFrame")
+        inner.pack(fill="both")
+        head = ttk.Frame(inner, style="Head.TFrame")
+        head.pack(fill="x")
+        tk.Frame(head, width=3, background=theme.primary).pack(side="left", fill="y")
+        ttk.Label(head, image=picture(self, icon, "red", 16), style="Head.TLabel").pack(side="left", padx=(8, 6), pady=4)
+        ttk.Label(head, text=title, style="Head.TLabel").pack(side="left")
+        body = ttk.Frame(inner, style="Card.TFrame", padding=(10, 6))
+        body.pack(fill="x")
+        box.body = body
+        return box, body
+
     def _inspector(self, parent):
         width, height = self.still_size
-        panel = self.panel = ttk.Frame(parent, style="Card.TFrame", padding=12)
+        panel = self.panel = ttk.Frame(parent, style="Panel.TFrame", padding=10)
         # 확인 완료는 늘 보이게 맨 아래에 두고, 나머지는 창이 낮으면 스크롤한다.
-        pinned = ttk.Frame(panel, style="Card.TFrame")
+        pinned = ttk.Frame(panel, style="Panel.TFrame")
         pinned.pack(side="bottom", fill="x", pady=(6, 0))
         self.button(pinned, CONFIRM, "Confirm.TButton").pack(fill="x")
-        pane = self.pane = ScrollPane(panel, width + 4)
+        pane = self.pane = ScrollPane(panel, 392 if height >= 1000 else 340)
         pane.pack(side="top", fill="both", expand=True)
         body = pane.inner
-        self.still = tk.Canvas(body, width=width, height=height, background=theme.surface_inset,
-                               highlightthickness=1, highlightbackground=theme.line)
-        self.still.create_text(width // 2, height // 2, text="선택 행의 정지 화면",
-                               fill=theme.text_mute, font="font_body")
-        self.still.pack()
 
-        def buttons(labels, **pack):
-            row = ttk.Frame(body, style="Card.TFrame")
+        def buttons(host, labels, **pack):
+            row = ttk.Frame(host, style="Card.TFrame")
             row.pack(fill="x", **pack)
             for column, label in enumerate(labels):
-                row.columnconfigure(column, weight=1)
-                self.button(row, label).grid(row=0, column=column, sticky="ew", padx=(0 if not column else 6, 0))
+                row.columnconfigure(column, weight=1, uniform="row")
+                self.button(row, label, "Row.TButton" if label in ROW_ICONS else "TButton").grid(
+                    row=0, column=column, sticky="ew", padx=(0 if not column else 6, 0))
 
-        buttons(("▲ 이전", "▶ 구간 듣기", "▼ 다음"), pady=(8, 0))
-        self._strip(body)
-        self.build_fields(body)
-        self.build_middle(body)
-        ttk.Label(body, text=self.text_label, style="Meta.TLabel").pack(anchor="w", pady=(8, 3))
-        self.text = self.editor_text(body)
+        # 정지 화면
+        self.still_card = tk.Frame(body, background=theme.card_border, padx=1, pady=1)
+        self.still_card.pack(fill="x", pady=(0, 8))
+        self.still = tk.Canvas(self.still_card, width=width, height=height, background=theme.surface_inset,
+                               highlightthickness=0)
+        self.still.create_text(width // 2, height // 2, text="선택 행의 정지 화면",
+                               fill=theme.text_mute, font="font_body")
+        self.still.pack(fill="x")
+        # 구간 듣기: 막대와 재생 위치, 지금 들리는 타임코드
+        self.listen_card, listen = self._card(body, "구간 듣기", "head")
+        buttons(listen, ("▲ 이전", "▶ 구간 듣기", "▼ 다음"))
+        self._strip(listen)
+        # 작업별 칸: 대사 비교 / 싱크 확인, 그리고 시각·캐릭터 입력
+        _, middle = self._card(body, self.middle_title, self.middle_icon)
+        self.build_middle(middle)
+        _, fields = self._card(body, self.fields_title, "clap")
+        self.build_fields(fields)
+        _, edit = self._card(body, self.text_label, "edit", last=True)
+        self.text = self.editor_text(edit)
         self.text.configure(height=2, wrap="word")
         self.text.pack(fill="x")
-        self.build_below_text(body)
-        ttk.Label(body, style="Notice.TLabel", justify="left", wraplength=self.still_size[0],
-                  text="행 추가: 타임코드는 선택 행의 끝 시각으로 들어갑니다. 같은 시각이 필요하면 직접 고치세요."
-                  ).pack(anchor="w", pady=(8, 0))
-        buttons(("커서 위치에서 나누기", "아래 행과 합치기"), pady=(6, 0))
-        buttons(("아래에 행 추가", "행 삭제"), pady=(6, 0))
+        self.build_below_text(edit)
+        buttons(edit, ("나누기", "합치기", "행 추가", "행 삭제"), pady=(8, 0))
+        ttk.Label(edit, style="Notice.TLabel", justify="left", wraplength=width - 10,
+                  text="나누기: 커서 위치에서 · 합치기: 아래 행과 · 행 추가: 아래에. "
+                       "행 추가의 타임코드는 선택 행의 끝 시각입니다. 같은 시각이면 직접 고치세요."
+                  ).pack(anchor="w", pady=(6, 0))
         return panel
 
     def _strip(self, panel):
@@ -279,7 +404,7 @@ class ReviewLayout(Workspace):
         self.strip_now = ttk.Label(info, text="", style="Now.TLabel")
         self.strip_now.pack(side="right")
         self.strip_info = ttk.Label(info, text="", style="Meta.TLabel", justify="left",
-                                    wraplength=self.still_size[0] - 130)
+                                    wraplength=self.still_size[0] - 40)
         self.strip_info.pack(side="left")
 
     def _progress_view(self):
@@ -329,13 +454,16 @@ class ReviewLayout(Workspace):
 
 class SubtitleLayout(ReviewLayout):
     title = "자막 만들기"
-    columns = (("번호", 46, False), ("시작", 100, False), ("캐릭터", 90, False), ("자막", 240, True),
-               ("음성 차이", 76, False), ("확인", 230, False))
+    columns = (("번호", 46, False), ("대본 시각", 112, False), ("캐릭터", 84, False), ("자막", 260, True),
+               ("음성 시각", 112, False), ("차이(초)", 76, False), ("확인", 190, False))
     chips = ("전체", "싱크 차이", "확인 필요")
     file_chips = (("대본 선택", "script_info"), ("영상 선택", "video_info"))
     below_buttons = ("되돌리기", "남은 싱크 차이 모두 적용…")
-    file_actions = (("SRT 저장", "Primary.TButton"), ("XLSX 저장", "TButton"),
-                    ("음성으로 싱크 확인", "Accent.TButton"), ("설정 ▾", "TButton"))
+    tools = (("대본 선택", "Tool.TButton"), ("영상 선택", "Tool.TButton"), ("음성으로 싱크 확인", "Accent.TButton"),
+             ("XLSX 저장", "Tool.TButton"), ("설정 ▾", "Tool.TButton"))
+    file_actions = (("SRT 저장", "Primary.TButton"),)
+    middle_title, middle_icon, fields_title = "싱크 확인", "wave", "타임코드 · 캐릭터"
+    still_trim = 40
     busy_buttons = ("대본 선택", "영상 선택", "SRT 저장", "XLSX 저장", "음성으로 싱크 확인", "설정 ▾")
     stages = ("음성 읽기", "음성 인식")
     progress_title = "음성과 싱크를 확인하고 있습니다"
@@ -384,15 +512,15 @@ class SubtitleLayout(ReviewLayout):
         opened = not self.settings.winfo_ismapped()
         if opened:
             self.settings.grid()
-            self.still.pack_forget()
+            self.still_card.pack_forget()
         else:
             self.settings.grid_remove()
-            self.still.pack(before=self.still.master.winfo_children()[1])
+            self.still_card.pack(before=self.listen_card, fill="x", pady=(0, 8))
         self.buttons["설정 ▾"].configure(text="설정 ▴" if opened else "설정 ▾")
 
     def build_fields(self, panel):
         fields = ttk.Frame(panel, style="Card.TFrame")
-        fields.pack(fill="x", pady=(8, 0))
+        fields.pack(fill="x")
         for column, label in enumerate(("타임코드", "캐릭터 (입력 가능)")):
             fields.columnconfigure(column, weight=1)
             ttk.Label(fields, text=label, style="Meta.TLabel").grid(row=0, column=column, sticky="w")
@@ -402,19 +530,18 @@ class SubtitleLayout(ReviewLayout):
         self.character.grid(row=1, column=1, sticky="ew", padx=(8, 0))
 
     def build_middle(self, panel):
-        box = self.sync_box = ttk.Frame(panel, style="Inset.TFrame", padding=8)
-        box.pack(fill="x", pady=(8, 0))
-        self.sync_title = ttk.Label(box, text="싱크", style="Inset.TLabel", font="font_bold")
+        box = self.sync_box = ttk.Frame(panel, style="Card.TFrame")
+        box.pack(fill="x")
+        self.sync_title = ttk.Label(box, text="싱크", font="font_bold")
         self.sync_title.pack(anchor="w")
-        self.sync_text = ttk.Label(box, text="", style="Inset.TLabel", wraplength=self.still_size[0] - 30,
-                                   justify="left")
+        self.sync_text = ttk.Label(box, text="", wraplength=self.still_size[0] - 30, justify="left")
         self.sync_text.pack(anchor="w", pady=(2, 0))
-        for labels, styles in ((("▶ 대본 시각에서 듣기", "▶ 음성 시각에서 듣기"), ("TButton", "TButton")),
+        for labels, styles in ((("▶ 대본 시각에서 듣기", "▶ 음성 시각에서 듣기"), ("Row.TButton", "Row.TButton")),
                                (("음성 시각으로 적용", "이대로 두기"), ("Accent.TButton", "TButton"))):
-            row = ttk.Frame(box, style="Inset.TFrame")
+            row = ttk.Frame(box, style="Card.TFrame")
             row.pack(fill="x", pady=(6, 0))
             for column, (label, style) in enumerate(zip(labels, styles)):
-                row.columnconfigure(column, weight=1)
+                row.columnconfigure(column, weight=1, uniform="sync")
                 self.button(row, label, style).grid(row=0, column=column, sticky="ew", padx=(0 if not column else 6, 0))
 
     def build_below_text(self, panel):
@@ -429,9 +556,13 @@ STAGES = ("음성 읽기", "음성 인식", "시나리오 대조", "컷 번호 �
 class DraftScreen(ReviewLayout):
     title = "1차 대본 만들기"
     columns = (("번호", 46, False), ("컷", 110, False), ("타임코드", 100, False),
-               ("캐릭터", 90, False), ("대사", 320, True), ("확인", 150, False))
+               ("캐릭터", 90, False), ("대사", 320, True), ("확인", 190, False))
     file_chips = (("영상 선택", "video_info"), ("시나리오 선택", "scenario_info"))
-    file_actions = (("XLSX 저장", "TButton"), ("XLSX 불러오기", "TButton"), ("분석 시작", "Primary.TButton"))
+    tools = (("영상 선택", "Tool.TButton"), ("시나리오 선택", "Tool.TButton"), ("분석 시작", "Primary.TButton"),
+             ("XLSX 불러오기", "Tool.TButton"))
+    file_actions = (("XLSX 저장", "Tool.TButton"),)
+    legend = (("영상에서 못 찾음", theme.err_text), ("음성과 다름", theme.amber), ("시나리오에 없음", theme.info_text))
+    middle_title, middle_icon, fields_title = "대사 비교 (다른 낱말은 노란색 표시)", "chat", "컷 · 타임코드 · 캐릭터"
     busy_buttons = ("영상 선택", "시나리오 선택", "분석 시작", "XLSX 불러오기", "XLSX 저장")
     below_buttons = ("되돌리기", "선택 행에 캐릭터 지정")
     stages = STAGES
@@ -441,7 +572,7 @@ class DraftScreen(ReviewLayout):
 
     def build_fields(self, panel):
         fields = ttk.Frame(panel, style="Card.TFrame")
-        fields.pack(fill="x", pady=(10, 0))
+        fields.pack(fill="x")
         widgets = []
         for column, (label, size, values) in enumerate(
                 (("컷", 12, None), ("타임코드", 12, None), ("캐릭터 (입력 가능)", 14, ()))):
@@ -454,13 +585,13 @@ class DraftScreen(ReviewLayout):
 
     def build_middle(self, panel):
         sources = ttk.Frame(panel, style="Card.TFrame")
-        sources.pack(fill="x", pady=(10, 0))
+        sources.pack(fill="x")
         sources.columnconfigure(1, weight=1)
         labels = []
         for row, (name, key) in enumerate((("시나리오", "시나리오 넣기"), ("음성 인식", "음성 넣기"))):
             ttk.Label(sources, text=name, style="Meta.TLabel").grid(row=row, column=0, sticky="nw", pady=(7, 0))
-            label = ttk.Label(sources, text="—", wraplength=self.still_size[0] - 170, justify="left")
-            label.grid(row=row, column=1, sticky="w", padx=8, pady=(5, 0))
+            label = DiffText(sources)
+            label.grid(row=row, column=1, sticky="ew", padx=8, pady=(5, 0))
             button = self.button(sources, key)
             button.configure(text="↓ 넣기")
             button.grid(row=row, column=2, sticky="ne", pady=(4, 0))
@@ -470,4 +601,4 @@ class DraftScreen(ReviewLayout):
     def primary(self, label: str):
         """빨간 버튼은 지금 할 일 하나에만 둔다."""
         for name in ("분석 시작", "XLSX 저장"):
-            self.buttons[name].configure(style="Primary.TButton" if name == label else "TButton")
+            self.buttons[name].configure(style="Primary.TButton" if name == label else "Tool.TButton")

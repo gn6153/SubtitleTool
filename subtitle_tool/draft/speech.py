@@ -89,8 +89,41 @@ def transcribe_words(audio, progress=lambda fraction: None) -> list[tuple]:
     return words
 
 
+def trim_to_speech(spoken: list[Utterance], regions: list[tuple[float, float]], lead: float = 0.05,
+                   tail: float = 0.08, minimum: float = 0.25, limit: float = 1.2) -> list[Utterance]:
+    """낱말 시각이 실제 말소리보다 넓게 잡힌 앞뒤 무음을 잘라 낸다(줄이기만 하고 늘리지 않는다).
+
+    regions: 말소리 감지가 찾은 (시작, 끝) 구간. 발화와 겹치는 구간이 없으면 그대로 둔다.
+    """
+    result = []
+    for u in spoken:
+        inside = [r for r in regions if r[1] > u.start and r[0] < u.end]
+        if not inside:
+            result.append(u)
+            continue
+        # 조용한 말을 감지가 놓쳤을 수 있어, 한쪽으로 limit초 넘게는 자르지 않는다
+        start = min(max(u.start, inside[0][0] - lead), u.start + limit)
+        end = max(min(u.end, inside[-1][1] + tail), u.end - limit)
+        if end - start < minimum:  # 너무 짧아지면 감지가 틀렸다고 보고 그대로 둔다
+            result.append(u)
+        else:
+            result.append(Utterance(start, end, u.text, u.probability))
+    return result
+
+
+def speech_regions(audio) -> list[tuple[float, float]]:
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+    found = get_speech_timestamps(audio, VadOptions(min_silence_duration_ms=200, speech_pad_ms=0))
+    return [(r["start"] / 16000, r["end"] / 16000) for r in found]
+
+
 def transcribe(audio, progress=lambda fraction: None) -> list[Utterance]:
-    return utterances(transcribe_words(audio, progress))
+    spoken = utterances(transcribe_words(audio, progress))
+    try:
+        return trim_to_speech(spoken, speech_regions(audio))
+    except Exception:  # 감지를 못 쓰면 낱말 시각을 그대로 쓴다
+        return spoken
 
 
 def unheard_sounds(audio, spoken: list[Utterance], minimum: float = 0.6) -> list[tuple[float, float]]:

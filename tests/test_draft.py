@@ -138,3 +138,14 @@ def test_save_and_reload(tmp_path):
     assert [(r.time, r.text) for r in again.rows] == [(r.time, r.text) for r in document.rows]
     assert again.rows[0].cut == "0010 / 0020" and again.rows[0].sources[0].paragraph == 7
     assert again.rows[0].heard == document.rows[0].heard and not again.dirty
+
+
+def test_trim_to_speech_cuts_silence_but_never_extends():
+    from subtitle_tool.draft.speech import Utterance, trim_to_speech
+
+    spoken = [Utterance(10.0, 14.0, "가나다라"), Utterance(20.0, 21.0, "소리"), Utterance(30.0, 30.3, "짧음")]
+    regions = [(10.6, 12.0), (12.5, 13.2), (20.0, 21.5)]  # 첫 발화는 앞 0.6초·뒤 0.8초가 무음
+    trimmed = trim_to_speech(spoken, regions)
+    assert (round(trimmed[0].start, 2), round(trimmed[0].end, 2)) == (10.55, 13.28)
+    assert (trimmed[1].start, trimmed[1].end) == (20.0, 21.0)  # 늘리지 않는다
+    assert (trimmed[2].start, trimmed[2].end) == (30.0, 30.3)  # 겹치는 감지 구간이 없으면 그대로
